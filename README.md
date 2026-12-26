@@ -4,7 +4,7 @@ Run from this directory with Python 3.
 
     python3 -m http.server 4188 --bind 127.0.0.1
 
-Open http://127.0.0.1:4188/ and try the local sample household. Edits stay in that browser. Use the sidebar to sign in with email. If confirmation redirects elsewhere, return here and sign in after confirming. Choose a name and leave the code empty to create a household. The creator can generate a one-use, seven-day code from their account panel. Other people should enter that code on their first sign-in. Membership is fixed after onboarding.
+Open http://127.0.0.1:4188/ and try the local sample household. Edits stay in that browser. Use the sidebar to sign in with email. If confirmation redirects elsewhere, return here and sign in after confirming. Choose a name and leave the code empty to create a household. The creator can select Invite someone from the account panel. Each link works once for seven days. Share it privately by email draft, copy, or the device share menu. Unused invitations can be revoked. Opening a link fills the invitation code after sign-in in the same tab. Alternatively enter the code manually on first sign-in. Membership is fixed after onboarding.
 
 ## Design
 

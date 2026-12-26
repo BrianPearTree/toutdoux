@@ -1,4 +1,4 @@
-const key = "toutdoux-3",
+const key = "toutdoux-4",
   files = [
     "./",
     "index.html",
