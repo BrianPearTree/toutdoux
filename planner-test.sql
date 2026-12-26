@@ -1,0 +1,20 @@
+begin;
+insert into auth.users(id) select ('00000000-0000-4000-8000-00000000000'||i)::uuid from generate_series(1,3) i;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+select public.td_join('A',null);
+insert into td_invites(token) values(auth.uid());
+insert into td_planner values(auth.uid(),'prefs','{}');
+insert into td_tasks select gen_random_uuid(),auth.uid(),auth.uid(),p,'{}'::jsonb from unnest(array[true,false]) p;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+select public.td_join('B','00000000-0000-4000-8000-000000000001');
+do $$begin if (select count(*) from td_tasks)<>1 or exists(select from td_tasks where personal) then raise exception 'privacy'; end if; end$$;
+do $$begin
+ update td_planner set body='{"test":true}';
+ if not found then raise exception 'missing shared planner';end if;
+end$$;
+update td_tasks set body='{"edited":true}';
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',true);
+select public.td_join('C',null);
+do $$begin if exists(select from td_planner) or exists(select from td_tasks) then raise exception 'isolation'; end if; end$$;
+rollback;

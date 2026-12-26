@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tout Doux · Phone preview</title>
+    <link rel="icon" href="gaston.svg" />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        background: #e6ece2;
+        font: 14px system-ui;
+        color: #285b48;
+      }
+      iframe {
+        display: block;
+        border: 7px solid #214337;
+        border-radius: 30px;
+        width: min(390px, 94vw);
+        height: min(844px, 88dvh);
+        box-shadow: 0 14px 60px #17302226;
+        background: #faf9f4;
+      }
+      a {
+        color: inherit;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe src="./" title="Tout Doux mobile layout"></iframe>
+    <div>Phone preview · <a href="./">Open full width</a></div>
+  </body>
+</html>

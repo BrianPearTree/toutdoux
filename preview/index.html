@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#285b48" />
+    <title>Tout Doux · Local preview</title>
+    <link rel="icon" href="gaston.svg" />
+  </head>
+  <body>
+    <aside></aside>
+    <main></main>
+    <div id="dock"></div>
+    <dialog></dialog>
+    <output hidden></output>
+    <script type="module">
+      const release = await fetch("./version.json", { cache: "no-store" })
+        .then((r) => r.json())
+        .catch(() => null);
+      window.previewVersion = release?.version || "";
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "./style.css?v=" + window.previewVersion;
+      document.head.append(css);
+      await import("./app.js?v=" + window.previewVersion);
+    </script>
+  </body>
+</html>

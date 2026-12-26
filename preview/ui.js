@@ -1,0 +1,1377 @@
+import {
+  age,
+  ageBar,
+  completedText,
+  taskDetails,
+  isArchived,
+  logChange,
+  weeklyCount,
+  recentTasks,
+  newest,
+  toggleBody,
+  animateDone,
+} from "./task-life.js";
+import { attachDrag, move } from "./priority.js";
+import {
+  createIcons,
+  House,
+  UserRound,
+  Plus,
+  Check,
+  Clock,
+  Sun,
+  Star,
+  ListOrdered,
+  Archive,
+  Search,
+  GripVertical,
+  Menu,
+  ArrowUp,
+  ArrowDown,
+  X,
+  Users,
+  Trash2,
+  Calendar,
+  CheckCircle,
+  Cloud,
+  ChevronRight,
+  RefreshCw,
+  Leaf,
+  CookingPot,
+  ShoppingBasket,
+  Settings,
+  Tags,
+  Camera,
+  SlidersHorizontal,
+  ChevronLeft,
+  Bell,
+  Lock,
+  ImagePlus,
+  Pencil,
+  ListChecks,
+  Minus,
+  CircleHelp,
+} from "lucide";
+const icons = {
+  House,
+  UserRound,
+  Plus,
+  Check,
+  Clock,
+  Sun,
+  Star,
+  ListOrdered,
+  Archive,
+  Search,
+  GripVertical,
+  Menu,
+  ArrowUp,
+  ArrowDown,
+  X,
+  Users,
+  Trash2,
+  Calendar,
+  CheckCircle,
+  Cloud,
+  ChevronRight,
+  RefreshCw,
+  Leaf,
+  CookingPot,
+  ShoppingBasket,
+  Settings,
+  Tags,
+  Camera,
+  SlidersHorizontal,
+  ChevronLeft,
+  Bell,
+  Lock,
+  ImagePlus,
+  Pencil,
+  ListChecks,
+  Minus,
+  CircleHelp,
+};
+const $ = (s) => document.querySelector(s),
+  modal = $("dialog"),
+  icon = (n) => `<i data-lucide="${n}"></i>`,
+  paint = () => createIcons({ icons });
+const esc = (s) =>
+  String(s ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const date = (n = 0) => {
+  let d = new Date();
+  d.setDate(d.getDate() + n);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+const demo = () => ({
+  members: [
+    { id: "demo", name: "Brian" },
+    { id: "j", name: "Jessica" },
+  ],
+  ranks: {
+    demo: { order: ["1", "2", "3", "4"], stars: ["1"] },
+    j: { order: ["2", "1", "4", "3"], stars: ["3"] },
+  },
+  tasks: [
+    [
+      "Plan meals for the week",
+      "Kitchen",
+      {
+        subs: [
+          ["Choose recipes", true],
+          ["Check the pantry", false],
+          ["Make grocery list", false],
+        ],
+        today: date(),
+        who: "Together",
+      },
+    ],
+    ["Pick up fresh groceries", "Errands", { due: date(), who: "Brian" }],
+    ["Repot the basil plants", "Garden", { who: "Jessica" }],
+    [
+      "Finish ceiling repair",
+      "Home care",
+      {
+        ready: date(2),
+        subs: [
+          ["Patch holes", true],
+          ["Paint over putty", false],
+        ],
+        who: "Brian",
+      },
+    ],
+    ["Sort the hallway closet", "Home care", { progress: 25 }],
+    ["Water the herbs", "Garden", { done: true }],
+    ["Research MIDI equipment", "Music", { personal: true }],
+  ].map(([title, cat, extra], i) => ({
+    id: String(i + 1),
+    owner: "demo",
+    personal: false,
+    body: {
+      title,
+      cat,
+      createdDay: date(-[2, 0, 9, 16, 32, 3, 1][i]),
+      ...(i === 3
+        ? {
+            notes:
+              "The putty needs two days to dry. Use the leftover ceiling paint from the garage.",
+          }
+        : {}),
+      ...(i === 0
+        ? { notes: "Check the freezer before making the shopping list." }
+        : {}),
+      ...(extra.done
+        ? {
+            activity: [
+              { name: "Jessica", id: "j", done: true, at: Date.now() },
+            ],
+          }
+        : {}),
+      ...extra,
+    },
+    ...(extra.personal && { personal: true }),
+  })),
+});
+let uid,
+  state,
+  view = "All tasks",
+  personal = false,
+  query = "",
+  sort = "Household",
+  category = "",
+  timer;
+function notify(s) {
+  clearTimeout(timer);
+  $("output").textContent = s;
+  $("output").hidden = false;
+  timer = setTimeout(() => ($("output").hidden = true), 4000);
+}
+const me = () => state.members.find((m) => m.id === uid),
+  mine = () => state.ranks[uid],
+  task = (id) => state.tasks.find((t) => t.id === id);
+const percent = (b) =>
+  b.done
+    ? 100
+    : b.subs?.length
+      ? Math.round((100 * b.subs.filter((a) => a[1]).length) / b.subs.length)
+      : +b.progress || 0;
+const score = (id) =>
+  Object.values(state.ranks).reduce((sum, r) => {
+    let i = r.order.indexOf(id);
+    return sum + (i < 0 ? 0 : 1 / (i + 1)) + (r.stars.includes(id) ? 1 : 0);
+  }, 0);
+const views = {
+  "All tasks": "list-ordered",
+  Today: "calendar",
+  "Ready now": "sun",
+  Waiting: "clock",
+  Completed: "check-circle",
+  Archived: "archive",
+  Trash: "trash-2",
+};
+function matches(b, v) {
+  if (b.deleted) return v === "Trash";
+  if (b.done)
+    return (
+      v === (isArchived(b, prefs().archiveDays) ? "Archived" : "Completed")
+    );
+  return (
+    v === "All tasks" ||
+    (v === "Today" && (b.today === date() || b.due === date())) ||
+    (v === "Waiting" && waiting(b)) ||
+    (v === "Ready now" && !waiting(b))
+  );
+}
+function button(act, label, i = "", cls = "") {
+  return `<button type="button" data-act="${act}" class="${cls}">${i ? icon(i) : ""}${label}</button>`;
+}
+function color(c) {
+  return ["#dc835a", "#68977a", "#7294bc", "#c59a44", "#a386ac"][
+    (c?.charCodeAt(0) || 0) % 5
+  ];
+}
+function sub([title = "", done = false] = []) {
+  return `<div class="sub"><input aria-label="Subtask done" type="checkbox" ${done ? "checked" : ""}><input aria-label="Subtask" value="${esc(title)}" placeholder="Next step"><button type="button" data-act="remove" aria-label="Remove subtask">×</button></div>`;
+}
+const drag = attachDrag(reorder, moveOptions);
+function moveOptions(el) {
+  const id = el.dataset.id;
+  show(
+    "Change priority",
+    `<strong>${esc(task(id).body.title)}</strong>
+ <p>Drag the six dots or use the arrow keys. On a phone, press and hold the dots first.</p>
+ ${!personal ? "<p>Moves update your ranking. Combined rank also includes household votes and stars.</p>" : ""}
+ <div class="grid">${button("up", "Move up", "arrow-up")}${button("down", "Move down", "arrow-down")}</div>`,
+  );
+  for (const [dir, target] of [
+    ["up", el.previousElementSibling],
+    ["down", el.nextElementSibling],
+  ]) {
+    const btn = modal.querySelector('[data-act="' + dir + '"]');
+    btn.disabled = !target;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      modal.close();
+      reorder(id, target.dataset.id);
+    };
+  }
+}
+function reorder(id, target) {
+  if (!target || target === id) return;
+  const visible = [...document.querySelectorAll("#rows article")].map(
+    (el) => el.dataset.id,
+  );
+  if (!visible.includes(id) || !visible.includes(target)) return;
+  const privateList = personal;
+  const read = () => (privateList ? state.privateOrder : mine().order);
+  const set = (value) => {
+    if (privateList) state.privateOrder = value;
+    else mine().order = value;
+  };
+  const previous = read().slice();
+  const updated = move(previous, visible, id, target);
+  if (updated.join() === previous.join()) {
+    notify(
+      "Already at that position in My ranking. Stars and other votes affect Combined rank.",
+    );
+    return;
+  }
+  set(updated);
+  commit();
+  const combined = !privateList && sort === "Household";
+  const position =
+    [...document.querySelectorAll("#rows article")].findIndex(
+      (el) => el.dataset.id === id,
+    ) + 1;
+  const message = combined
+    ? "My ranking updated · Combined #" + position
+    : "Priority updated";
+  const toast = $("output");
+  clearTimeout(timer);
+  toast.innerHTML = message + button("undo", "Undo");
+  toast.hidden = false;
+  toast.querySelector("button").onclick = () => {
+    if (read().join() !== updated.join())
+      return notify("Ranking changed again. Undo unavailable.");
+    set(previous);
+    commit();
+    notify("Move undone");
+  };
+  timer = setTimeout(() => {
+    toast.hidden = true;
+    toast.textContent = "";
+  }, 8000);
+}
+const waiting = (b) => b.blocked || b.ready > date() || b.start > date();
+const fieldGroups = {
+  task: {
+    cat: "Category",
+    who: "Assignee",
+    due: "Due date",
+    project: "Project",
+    progress: "Manual progress",
+    subs: "Subtasks",
+    dates: "Start & ready dates",
+    notes: "Notes",
+    photo: "Photo",
+  },
+  meal: { who: "Cook", notes: "Notes", photo: "Photo" },
+  shop: {
+    qty: "Quantity",
+    store: "Store",
+    price: "Price",
+    notes: "Notes",
+    photo: "Photo",
+  },
+};
+const titles = { task: "Tasks", meal: "Meal plan", shop: "Shopping list" };
+const symbols = {
+  task: "list-checks",
+  meal: "cooking-pot",
+  shop: "shopping-basket",
+};
+const slots = ["Breakfast", "Lunch", "Dinner"];
+const sectionVisible = (k) =>
+  prefs().sections?.[k] !== false || !["meal", "shop"].includes(k);
+const settings = {
+  sections: "Menu sections",
+  task: "Task settings",
+  meal: "Meal settings",
+  shop: "Shopping settings",
+  cats: "Categories",
+  photos: "Photo storage",
+};
+function seed() {
+  const s = demo();
+  return {
+    ...s,
+    privateOrder: [],
+    prefs: {
+      fields: Object.fromEntries(
+        Object.keys(fieldGroups).map((k) => [k, Object.keys(fieldGroups[k])]),
+      ),
+      slots: ["Dinner"],
+      remind: false,
+      time: "16:00",
+      days: 90,
+      scope: "closed",
+      cats: ["General", "Home care", "Garden", "Kitchen", "Errands", "Music"],
+    },
+    meal: [
+      "Lemon chicken & roasted potatoes",
+      "Black bean tacos",
+      "Pesto pasta",
+    ].map((title, i) => ({
+      id: crypto.randomUUID(),
+      day: date(i),
+      slot: "Dinner",
+      body: { title, who: ["Brian", "Jessica", "Together"][i] },
+    })),
+    shop: ["Fresh basil", "Lemons", "Pasta", "Olive oil"].map((title, i) => ({
+      id: crypto.randomUUID(),
+      body: {
+        title,
+        qty: ["1 bunch", "3", "1 box", ""][i],
+        price: ["", "1.50", "2.49", ""][i],
+        store: i < 2 ? "Farmers market" : "Market",
+        done: i === 3,
+      },
+    })),
+  };
+}
+let page = "task",
+  week = 0,
+  storeFilter = "",
+  searching = false,
+  db;
+const prefs = () => state.prefs,
+  enabled = (k, f) => prefs().fields[k].includes(f);
+const records = (k) => (k === "task" ? state.tasks : state[k]);
+const allRecords = () =>
+  Object.keys(titles).filter(sectionVisible).flatMap(records);
+const dayName = (
+  d,
+  opts = { weekday: "short", month: "short", day: "numeric" },
+) => new Date(d + "T12:00:00").toLocaleDateString("en-US", opts);
+const money = (n) =>
+  Number(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
+const img = (b) =>
+  b.photo
+    ? `<img class="thumb" alt="Attached photo" src="${b.photo.src}">`
+    : "";
+const safeButton = (a, text, i) =>
+  `<button type="button" data-act="${a}" title="${text}" aria-label="${text}">${icon(i)}</button>`;
+const options = (values, chosen) =>
+  values
+    .map((x) => `<option ${x === chosen ? "selected" : ""}>${esc(x)}</option>`)
+    .join("");
+const checked = (v) => (v ? "checked" : "");
+const box = (name, label, value) =>
+  `<label class="box"><input type="checkbox" name="${name}" ${checked(value)}>${label}</label>`;
+const request = indexedDB.open("toutdoux-preview-v1", 1);
+request.onupgradeneeded = () => request.result.createObjectStore("preview");
+request.onerror = () => notify("Allow browser storage to use this preview.");
+request.onsuccess = () => {
+  db = request.result;
+  uid = "demo";
+  const read = db.transaction("preview").objectStore("preview").get("home");
+  read.onsuccess = () => {
+    state = read.result || seed();
+    const restore = sessionStorage.getItem("td:resume");
+    if (restore) {
+      sessionStorage.removeItem("td:resume");
+      const v = JSON.parse(restore);
+      page = v.page;
+      personal = v.personal;
+      view = v.view;
+      sort = v.sort;
+      week = v.week;
+      storeFilter = v.storeFilter;
+      category = v.category;
+      query = v.query;
+      searching = v.searching;
+      requestAnimationFrame(() => window.scrollTo(0, v.scroll));
+      notify("Tout Doux updated");
+    }
+    if (!read.result) save();
+    render();
+    checkReminder();
+  };
+};
+const updates =
+  "BroadcastChannel" in window
+    ? new BroadcastChannel("td-local-preview")
+    : null;
+function refreshState() {
+  if (!db || modal.open) return;
+  const read = db.transaction("preview").objectStore("preview").get("home");
+  read.onsuccess = () => {
+    if (
+      !modal.open &&
+      read.result &&
+      (read.result.revision || 0) > (state?.revision || 0)
+    ) {
+      state = read.result;
+      render();
+    }
+  };
+}
+if (updates) updates.onmessage = refreshState;
+modal.addEventListener("close", refreshState);
+let writing = 0,
+  saveFailed = false;
+function save() {
+  writing++;
+  const tx = db.transaction("preview", "readwrite");
+  tx.onabort = () => {
+    writing--;
+    saveFailed = true;
+    notify("Could not save. Check browser storage space.");
+  };
+  tx.addEventListener("complete", () => {
+    writing--;
+    saveFailed = false;
+  });
+  const store = tx.objectStore("preview"),
+    old = store.get("home");
+  const revision = state.revision || 0;
+  state.revision = revision + 1;
+  const snapshot = structuredClone(state);
+  old.onsuccess = () => {
+    if ((old.result?.revision || 0) !== revision) {
+      state = old.result;
+      render();
+      notify("Another window saved first. Please retry your change.");
+      return;
+    }
+    store.put(snapshot, "home");
+    tx.oncomplete = () => updates?.postMessage("saved");
+  };
+}
+function commit() {
+  save();
+  render();
+}
+function show(title, html, submit, label = "Save") {
+  modal.innerHTML = `<form><header>${safeButton("close", "Close", "x")}<h2>${title}</h2>${submit ? `<button class="primary">${label}</button>` : ""}</header><div class="content">${html}</div><p role="alert"></p></form>`;
+  const form = $("form");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!submit) return;
+    try {
+      await submit(Object.fromEntries(new FormData(form)));
+    } catch (err) {
+      $("[role=alert]").textContent = err.message;
+    }
+  };
+  paint();
+  modal.showModal();
+  modal.scrollTop = 0;
+}
+function checkReminder() {
+  if (!state || !sectionVisible("meal") || !prefs().remind) return;
+  const now = new Date(),
+    time =
+      String(now.getHours()).padStart(2, "0") +
+      ":" +
+      String(now.getMinutes()).padStart(2, "0");
+  if (time < prefs().time || state.dismissed === date()) return;
+  const text = mealSummary();
+  if (!$("#reminder")) render();
+  if (
+    state.notified !== date() &&
+    window.Notification?.permission === "granted"
+  ) {
+    try {
+      new Notification("Today’s meal plan", { body: text, icon: "gaston.svg" });
+      state.notified = date();
+      save();
+    } catch {}
+  }
+}
+function mealSummary() {
+  return prefs()
+    .slots.map(
+      (slot) =>
+        slot + " · " + (mealOn(date(), slot)?.body.title || "Not planned"),
+    )
+    .join("  /  ");
+}
+const mealOn = (day, slot) =>
+  state.meal.find((m) => m.day === day && m.slot === slot);
+let lastDay = date();
+setInterval(() => {
+  if (!state) return;
+  if (lastDay !== date()) {
+    lastDay = date();
+    render();
+  }
+  checkReminder();
+}, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkReminder();
+});
+function render() {
+  if (!sectionVisible(page)) page = "task";
+  drag.cancel();
+  const brand = `<div class="brand"><img src="gaston.svg" alt="Gaston"><span>Tout <i>Doux</i></span></div>`;
+  const destinations = Object.keys(titles)
+    .filter(sectionVisible)
+    .map((k) => button(k, titles[k], symbols[k], page === k ? "selected" : ""))
+    .join("");
+  $("aside").innerHTML = `${brand}<small>My home</small>${destinations}
+ <small>Household settings</small>${Object.entries(settings)
+   .filter(([k]) => sectionVisible(k))
+   .map(([k, v]) =>
+     button(
+       "set-" + k,
+       v,
+       {
+         sections: "settings",
+         task: "sliders-horizontal",
+         meal: "cooking-pot",
+         shop: "shopping-basket",
+         cats: "tags",
+         photos: "camera",
+       }[k],
+     ),
+   )
+   .join("")}
+ <div class="bottom">${button("tour", "Quick tour", "circle-help")}${button("account", "Invitations", "users")}<div class="profile"><span>B</span><div>Brian & Jessica<br><small>Local preview</small></div></div></div>`;
+  $("#dock").innerHTML = destinations + button("menu", "Menu", "menu");
+  const add =
+    page === "task" ? "Add task" : page === "meal" ? "Plan meal" : "Add item";
+  const currentTime = new Date().toTimeString().slice(0, 5);
+  const remind =
+    sectionVisible("meal") &&
+    prefs().remind &&
+    currentTime >= prefs().time &&
+    state.dismissed !== date();
+  $("main").innerHTML =
+    `<div class="mast">${brand}${button("account", "Invitations", "users")}</div>
+ ${remind ? `<div id="reminder">${icon("bell")}<span>${esc(mealSummary())}</span>${safeButton("dismiss", "Dismiss", "x")}</div>` : ""}
+ <header class="top"><div><small>${page === "task" ? dayName(date(), { weekday: "long", month: "long", day: "numeric" }) : "Shared with household"}</small><h1>${titles[page]}</h1></div>
+ ${safeButton("set-" + page, "Settings", "settings")}${button("add", add, "plus", "primary")}</header>
+ ${page === "task" ? taskList() : page === "meal" ? mealPlan() : shopping()}
+ <div class="footnote">${button("tour", "Quick tour", "circle-help")}<span>Local preview · Saved in this browser</span></div>`;
+  paint();
+  if ($("#recent"))
+    $("#recent").ontoggle = (e) => {
+      if (e.target.isConnected) recentOpen = e.target.open;
+    };
+  if ($("#sort"))
+    $("#sort").onchange = (e) => {
+      sort = e.target.value;
+      render();
+    };
+  if ($("#search"))
+    $("#search").oninput = (e) => {
+      query = e.target.value;
+      const pos = e.target.selectionStart;
+      render();
+      $("#search").focus();
+      $("#search").setSelectionRange(pos, pos);
+    };
+  if ($("#store"))
+    $("#store").onchange = (e) => {
+      storeFilter = e.target.value;
+      render();
+    };
+}
+let openTask = null,
+  recentOpen = false;
+function recentSection(all) {
+  if (
+    !["Today", "All tasks", "Ready now", "Waiting"].includes(view) ||
+    query ||
+    category
+  )
+    return "";
+  const recent = recentTasks(all),
+    count = weeklyCount(all);
+  const summary = personal ? "You completed" : "Household completed";
+  return `<details id="recent" ${recentOpen ? "open" : ""}><summary>Recently completed · ${recent.length}<span>${summary} ${count} ${count === 1 ? "task" : "tasks"} this week</span></summary>
+ <div class="recent-cards">${recent.map((t) => row(t, "task")).join("") || '<p class="empty">Nothing completed in the last seven days.</p>'}</div>
+ <div class="history-links">${button("Completed", "All completed", "check-circle")}${button("Archived", "Archived", "archive")}</div></details>`;
+}
+function markTask(t, next, old, el) {
+  const wasStarred = mine().stars.includes(t.id);
+  const original = structuredClone(old);
+  const previousUser = uid;
+  if (next.done) {
+    animateDone(el);
+    mine().stars = mine().stars.filter((id) => id !== t.id);
+  }
+  logChange(next, me());
+  t.body = next;
+  openTask = null;
+  commit();
+  const fingerprint = (body) =>
+    JSON.stringify(body, (key, value) => {
+      if (key === "_version") return undefined;
+      if (value && typeof value === "object" && !Array.isArray(value))
+        return Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
+        );
+      return value;
+    });
+  const expected = fingerprint(next);
+  const toast = $("output");
+  clearTimeout(timer);
+  toast.innerHTML =
+    (next.done ? "Task completed" : "Task reopened") + button("undo", "Undo");
+  toast.hidden = false;
+  toast.querySelector("button").onclick = () => {
+    const current = task(t.id);
+    if (
+      uid !== previousUser ||
+      !current ||
+      fingerprint(current.body) !== expected
+    )
+      return notify("Task changed again. Undo unavailable.");
+    current.body = original;
+    if (wasStarred && !mine().stars.includes(t.id) && mine().stars.length < 3)
+      mine().stars.push(t.id);
+    commit();
+    notify("Change undone");
+  };
+  timer = setTimeout(() => {
+    toast.hidden = true;
+    toast.textContent = "";
+  }, 8000);
+}
+
+function taskList() {
+  const all = state.tasks.filter((t) => t.personal === personal);
+  const order = personal ? state.privateOrder : mine().order;
+  const rank = (id) => (order.includes(id) ? order.indexOf(id) : Infinity);
+  const list = all.filter(
+    ({ body: b }) =>
+      matches(b, view) &&
+      (!category || b.cat === category) &&
+      [b.title, b.cat, b.notes, b.project, b.who]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+  list.sort((a, b) =>
+    personal || sort === "My ranking"
+      ? rank(a.id) - rank(b.id)
+      : score(b.id) - score(a.id),
+  );
+  if (["Completed", "Archived"].includes(view)) list.sort(newest);
+  const tabs = ["Today", "All tasks", "Waiting"];
+  return `<div class="spaces"><div class="switch">${button("shared", "Household", "house", personal ? "" : "active")}${button("private", "Personal", "lock", personal ? "active" : "")}</div>
+ ${personal ? "" : `<select aria-label="Task order" id="sort"><option value="Household">Combined rank</option><option ${sort === "My ranking" ? "selected" : ""}>My ranking</option></select>`}</div>
+ <div class="tabs">${tabs.map((v) => button(v, v, "", v === view ? "current" : "")).join("")}${safeButton("search", "Search", "search")}${safeButton("filters", "Filters", "sliders-horizontal")}</div>
+ ${searching ? `<input aria-label="Search tasks" id="search" placeholder="Search tasks" value="${esc(query)}">` : ""}
+ ${category || !tabs.includes(view) ? button("reset", esc([view, category].filter(Boolean).join(" · ")), "x", "chip") : ""}
+ <div id="rows">${list.map((t) => row(t, "task")).join("") || '<p class="empty">No tasks in this view.</p>'}</div>
+ ${recentSection(all)}
+ ${sort === "My ranking" && !personal ? `<p class="hint">Drag or tap the dots to reorder · ${mine().stars.length} of 3 stars used</p>` : ""}`;
+}
+function row(t, k) {
+  const b = t.body,
+    manual = k === "task" && !b.done && !b.deleted;
+  let subline = [];
+  if (k === "task" && b.done) subline.push(completedText(b));
+  else if (k === "task") {
+    if (enabled(k, "cat")) subline.push(b.cat);
+    if (enabled(k, "who")) subline.push(b.who);
+    if (waiting(b))
+      subline.push(
+        b.blocked
+          ? "Blocked"
+          : "Ready " +
+              dayName([b.ready, b.start].filter(Boolean).sort().at(-1)),
+      );
+    if (b.due)
+      subline.push(b.due === date() ? "Due today" : "Due " + dayName(b.due));
+    if (percent(b) && !b.done) subline.push(percent(b) + "%");
+  } else {
+    if (enabled(k, "qty")) subline.push(b.qty);
+    if (enabled(k, "store")) subline.push(b.store);
+  }
+  const card = k === "task",
+    expanded = card && openTask === t.id;
+  const note = card && !expanded && enabled(k, "notes") && b.notes;
+  return `<article data-id="${t.id}" class="${card ? "task-card" : ""}" >${card ? '<div class="task-line">' : ""}
+ ${manual ? `<button class="grip" type="button" data-act="grip" aria-label="Change priority for ${esc(b.title)}" title="Drag to rank or tap for options">${icon("grip-vertical")}</button>` : ""}
+ <button aria-label="Toggle completion" class="circle ${b.done ? "done" : ""}" data-act="done">${b.done ? icon("check") : ""}</button>
+ <button type="button" class="detail" data-act="${card ? "expand" : "edit"}" ${card ? 'aria-expanded="' + expanded + '"' : ""}><strong>${esc(b.title)}</strong>${card ? '<span class="age">' + esc(age(b)) + "</span>" : ""}<span>${k === "task" && enabled(k, "cat") ? `<b style="background:${color(b.cat)}"></b>` : ""}${esc(subline.filter(Boolean).join(" · "))}</span>${note ? `<span class="note-line">${esc(b.notes)}</span>` : ""}</button>
+ ${enabled(k, "photo") && b.photo ? `<button class="photo-btn" aria-label="View photo" data-act="viewPhoto">${img(b)}</button>` : ""}
+ ${k === "shop" ? (enabled(k, "price") && b.price ? money(b.price) : "") : b.deleted ? button("restore", "Restore") : !personal && !b.done ? `<button aria-label="Star priority" class="${mine().stars.includes(t.id) ? "gold" : "star"}" data-act="star">${icon("star")}</button>` : ""}${card ? "</div>" : ""}${expanded ? taskDetails(b, esc, (f) => enabled("task", f), button) : ""}${card ? ageBar(b) : ""}</article>`;
+}
+function mealPlan() {
+  const start = week * 7;
+  return `<div class="week">${safeButton("prev", "Previous week", "chevron-left")}<strong>${dayName(date(start), { month: "short", day: "numeric" })} – ${dayName(date(start + 6), { month: "short", day: "numeric" })}</strong>${safeButton("next", "Next week", "chevron-right")}${week ? button("now", "Today") : ""}</div>
+ <div id="rows">${Array.from({ length: 7 }, (_, i) => {
+   const day = date(start + i);
+   return `<div class="day"><div><small>${day === date() ? "Today" : dayName(day, { weekday: "short" })}</small><h2>${+day.slice(-2)}</h2></div><div>${prefs()
+     .slots.map((slot) => {
+       const b = mealOn(day, slot)?.body;
+       return `<button class="meal" data-act="plan" data-day="${day}" data-slot="${slot}"><span><small>${slot}${enabled("meal", "who") && b?.who ? " · " + esc(b.who) : ""}</small><br>${esc(b?.title || "Plan " + slot.toLowerCase())}</span>${enabled("meal", "photo") && b?.photo ? img(b) : icon(b ? "chevron-right" : "plus")}</button>`;
+     })
+     .join("")}</div></div>`;
+ }).join(
+   "",
+ )}</div>${button("set-meal", prefs().remind ? "Daily reminder · " + prefs().time : "Set a meal reminder", "bell", "hint")}`;
+}
+function shopping() {
+  const stores = [
+    ...new Set(state.shop.map((t) => t.body.store).filter(Boolean)),
+  ];
+  if (!stores.includes(storeFilter) || !enabled("shop", "store"))
+    storeFilter = "";
+  const items = state.shop.filter(
+    (t) => !storeFilter || t.body.store === storeFilter,
+  );
+  const active = items.filter((t) => !t.body.done),
+    done = items.filter((t) => t.body.done);
+  return `<div class="spaces"><strong>${active.length} to buy</strong>${enabled("shop", "store") ? `<select id="store" aria-label="Filter by store"><option value="">All stores</option>${options(stores, storeFilter)}</select>` : ""}</div>
+ <div id="rows">${active.map((t) => row(t, "shop")).join("") || '<p class="empty">All caught up.</p>'}</div>
+ ${done.length ? `<details open><summary>In the cart · ${done.length}</summary><div class="cart">${done.map((t) => row(t, "shop")).join("")}</div></details>` : ""}
+ ${enabled("shop", "price") ? `<p class="total">Priced items · ${items.filter((t) => t.body.price).length} of ${items.length}<strong>${money(items.reduce((n, t) => n + Number(t.body.price || 0), 0))}</strong></p>` : ""}`;
+}
+async function compress(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    let scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height)),
+      blob;
+    do {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      blob = await new Promise((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.76),
+      );
+      scale *= 0.78;
+    } while (blob.size > 350000);
+    const src = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+    return {
+      src,
+      bytes: blob.size,
+      created: Date.now(),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } finally {
+    bitmap.close();
+  }
+}
+function photoEditor(initial) {
+  let photo = initial;
+  const file = $("#file"),
+    target = $("#picture"),
+    form = $("form");
+  if (!file) return () => photo;
+  function draw() {
+    target.innerHTML = photo
+      ? `<a href="#" id="zoom">${img({ photo })}</a><span>${photo.width} × ${photo.height} · ${Math.ceil(photo.bytes / 1024)} KB</span><button type="button" id="discard">Remove</button>`
+      : "";
+    if (photo) {
+      $("#discard").onclick = () => {
+        photo = null;
+        file.value = "";
+        draw();
+      };
+      $("#zoom").onclick = (e) => {
+        e.preventDefault();
+        target.classList.toggle("large");
+      };
+    }
+  }
+  draw();
+  file.onchange = async () => {
+    if (!file.files.length) return;
+    const submit = form.querySelector(".primary");
+    submit.disabled = true;
+    file.disabled = true;
+    target.textContent = "Resizing photo…";
+    form.querySelector("[role=alert]").textContent = "";
+    try {
+      photo = await compress(file.files[0]);
+    } catch {
+      form.querySelector("[role=alert]").textContent =
+        "Couldn’t read this photo. Try a JPEG or PNG.";
+    } finally {
+      if (form.isConnected) draw();
+      submit.disabled = false;
+      file.disabled = false;
+    }
+  };
+  return () => photo;
+}
+function edit(t, day, slot) {
+  const k = page,
+    isTask = k === "task",
+    isMeal = k === "meal";
+  const b = t?.body || {
+    cat: category || "General",
+    store: storeFilter,
+    today: view === "Today" ? date() : "",
+  };
+  const field = (name, label, type = "text", attr = "") =>
+    name !== "title" && !enabled(k, name)
+      ? ""
+      : `<label>${label}<input type="${type}" name="${name}" value="${esc(b[name])}" ${attr}></label>`;
+  const title = field(
+    "title",
+    isTask
+      ? "What needs doing?"
+      : isMeal
+        ? "What’s on the menu?"
+        : "What do you need?",
+    "text",
+    "required autofocus maxlength=180",
+  );
+  const who =
+    field("who", isMeal ? "Cook" : "Assigned to", "text", 'list="people"') +
+    `<datalist id="people">${options([...state.members.map((m) => m.name), "Together"])}</datalist>`;
+  const notes = enabled(k, "notes")
+    ? `<label>Notes<textarea name="notes">${esc(b.notes)}</textarea></label>`
+    : "";
+  const photo = enabled(k, "photo")
+    ? `<div id="picture"></div><label class="pick">${icon("image-plus")} ${b.photo ? "Change photo" : "Add photo"}<input id="file" type="file" accept="image/*"></label>`
+    : "";
+  const del = t
+    ? button(
+        "delete",
+        isTask ? "Move to trash" : "Remove " + (isMeal ? "meal" : "item"),
+        "trash-2",
+      )
+    : "";
+  const cat = enabled(k, "cat")
+    ? `<label>Category<select name="cat">${options(prefs().cats, b.cat)}</select></label>`
+    : "";
+  const subs = enabled(k, "subs")
+    ? `<label>Subtasks</label><div id="subs">${(b.subs || []).map(sub).join("")}</div>${button("sub", "Add subtask", "plus")}`
+    : "";
+  const dates = enabled(k, "dates")
+    ? `<div class="grid">${["start", "ready"].map((name, i) => `<label>${i ? "Ready again" : "Start"}<input type="date" name="${name}" value="${esc(b[name])}"></label>`).join("")}</div>`
+    : "";
+  const basic = isTask
+    ? `<div class="grid">${t?.personal || (!t && personal) ? "" : who}${field("due", "Due date", "date")}</div>${box("today", "Add to Today", b.today === date())}${photo}
+ <details ${t ? "open" : ""}><summary>More details</summary><div class="grid">${cat}${field("project", "Project")}${field("progress", "Progress %", "number", "min=0 max=100")}</div>${subs}${dates}${t && !b.createdDay ? `<label>Original creation date (optional)<input name="createdDay" type="date" max="${date()}"></label>` : ""}${box("blocked", "Blocked", b.blocked)}${notes}</details>`
+    : isMeal
+      ? who + notes + photo
+      : `<div class="grid">${field("qty", "Quantity")}${field("price", "Price · total ($)", "number", 'min=0 step=0.01 inputmode="decimal"')}</div>${field("store", "Store", "text", 'list="stores"')}<datalist id="stores">${options([...new Set(state.shop.map((t) => t.body.store).filter(Boolean))])}</datalist>${photo}${notes}`;
+  const dest = isTask
+    ? personal
+      ? "Private to me"
+      : "Shared with household"
+    : isMeal
+      ? slot + " · " + dayName(day)
+      : "Shared with household";
+  const noun = isTask ? "task" : isMeal ? "meal" : "item";
+  show(
+    (t ? "Edit " : "New ") + noun,
+    `<div class="dest">${icon(isTask && personal ? "lock" : "house")}${dest}</div>${title}${basic}${del}`,
+    (d) => {
+      d.title = d.title.trim();
+      if (!d.title) throw Error("Enter a name.");
+      const body = { ...b, ...d, photo: getPhoto() };
+      if (isTask && !t) body.createdDay = date();
+      const existingTask = !!t;
+      if (isTask) {
+        body.today = d.today ? date() : "";
+        body.blocked = !!d.blocked;
+        if ($("#subs"))
+          body.subs = [...document.querySelectorAll(".sub")]
+            .map((el) => [el.children[1].value.trim(), el.children[0].checked])
+            .filter((a) => a[0]);
+        body.done = body.subs?.length
+          ? body.subs.every((a) => a[1])
+          : +body.progress === 100 ||
+            (!!b.done && body.progress === b.progress);
+      }
+      if (!t) {
+        t = { id: crypto.randomUUID() };
+        if (isTask) {
+          Object.assign(t, { personal, owner: uid });
+          view = view === "Today" && body.today ? "Today" : "All tasks";
+          query = category = "";
+          searching = false;
+        }
+        if (isMeal) Object.assign(t, { day, slot });
+        records(k).push(t);
+      }
+      if (isTask && !!body.done !== !!b.done) {
+        modal.close();
+        const prior = toggleBody(body);
+        if (existingTask) {
+          prior.done = !!b.done;
+          if (b.subs?.length === body.subs?.length)
+            prior.subs = body.subs?.map(([label], i) => [label, b.subs[i][1]]);
+          if (!b.done && prior.subs?.length && prior.subs.every((x) => x[1]))
+            prior.subs.at(-1)[1] = false;
+          if (!body.subs?.length) prior.progress = b.progress;
+        }
+        return markTask(
+          t,
+          body,
+          prior,
+          document.querySelector('article[data-id="' + t.id + '"]'),
+        );
+      }
+      t.body = body;
+      if (k === "shop" && storeFilter && body.store !== storeFilter)
+        storeFilter = "";
+      modal.close();
+      commit();
+    },
+    t ? "Save" : "Add",
+  );
+  const getPhoto = photoEditor(b.photo);
+  if (t)
+    $('[data-act="delete"]').onclick = () => {
+      if (isTask) {
+        t.body.deleted = true;
+        mine().stars = mine().stars.filter((id) => id !== t.id);
+      } else if (confirm("Remove this " + noun + "?"))
+        state[k] = state[k].filter((x) => x !== t);
+      else return;
+      modal.close();
+      commit();
+    };
+}
+function plan(day, slot) {
+  edit(mealOn(day, slot), day, slot);
+}
+function pickDay() {
+  const day = date(week * 7);
+  show(
+    "Plan a meal",
+    `<label>Day<input type="date" name="day" required value="${day}"></label><label>Meal<select name="slot">${options(prefs().slots)}</select></label>`,
+    (d) => {
+      const delta = Math.round(
+        (Date.parse(d.day) - Date.parse(date())) / 86400000,
+      );
+      week = Math.floor(delta / 7);
+      render();
+      plan(d.day, d.slot);
+    },
+    "Next",
+  );
+}
+function settingsPanel(k) {
+  if (k === "sections")
+    return show(
+      "Menu sections",
+      `<p>Choose what everyone in this household sees. The Tasks section is always visible.</p>
+ ${box("meal", "Meal plan", sectionVisible("meal"))}
+ ${box("shop", "Shopping list", sectionVisible("shop"))}
+ <p>Hidden sections keep their data. Hiding Meal plan also pauses its reminders.</p>`,
+      (d) => {
+        prefs().sections = { meal: !!d.meal, shop: !!d.shop };
+        modal.close();
+        commit();
+        checkReminder();
+      },
+    );
+  const p = prefs();
+  if (k === "cats") return categories();
+  if (k === "photos") return storagePanel();
+  const fields = Object.entries(fieldGroups[k])
+    .map(([key, label]) => box(key, label, enabled(k, key)))
+    .join("");
+  const extra =
+    k === "meal"
+      ? `<h3>Meals to plan</h3><div class="grid">${slots.map((slot) => box(slot, slot, p.slots.includes(slot))).join("")}</div>
+ <h3>Daily meal reminder</h3>${box("remind", "Show today’s menu", p.remind)}
+ <label>Local time<input type="time" name="time" required value="${p.time}"></label>
+ <p>Reminders run while Tout Doux is open. Missed reminders appear when you return that day.</p>
+ ${window.Notification?.permission === "default" ? button("permission", "Enable browser alerts", "bell") : ""}`
+      : "";
+  show(
+    titles[k] + " settings",
+    `${k === "task" ? `<label>Archive completed tasks<select name="archiveDays">${[0, 30, 60, 90].map((n) => '<option value="' + n + '" ' + ((p.archiveDays || 0) === n ? "selected" : "") + ">" + (n ? "After " + n + " days" : "Never") + "</option>").join("")}</select></label><p>Archived tasks stay available under Filters. Changing this setting also updates past completions with a recorded date.</p>` : ""}${extra}<h3>Visible fields</h3><p>Hidden fields keep their saved values.</p><div class="grid">${fields}</div>`,
+    (d) => {
+      if (k === "meal") {
+        const selected = slots.filter((v) => d[v]);
+        if (!selected.length) throw Error("Choose at least one meal.");
+        if (p.time !== d.time || p.remind !== !!d.remind) {
+          state.notified = state.dismissed = "";
+        }
+        Object.assign(p, { slots: selected, remind: !!d.remind, time: d.time });
+      }
+      if (k === "task") p.archiveDays = Number(d.archiveDays);
+      p.fields[k] = Object.keys(fieldGroups[k]).filter((f) => d[f]);
+      modal.close();
+      commit();
+      checkReminder();
+    },
+  );
+}
+function categories() {
+  const existing = prefs().cats;
+  const line = (c, i) =>
+    `<div class="sub" data-old="${i}"><input aria-label="Category name" required maxlength="40" value="${esc(c)}" ${i === 0 ? "readonly" : ""}>${i === 0 ? "" : safeButton("remove", "Remove category", "x")}</div>`;
+  show(
+    "Categories",
+    `<p>Rename a category to update its tasks. Removing one moves its tasks to General.</p><div id="cats">${existing.map(line).join("")}</div>${button("newCat", "Add category", "plus")}`,
+    () => {
+      const rows = [...document.querySelectorAll("#cats .sub")];
+      const names = rows.map((r) => r.querySelector("input").value.trim());
+      if (
+        names.some((n) => !n) ||
+        new Set(names.map((n) => n.toLowerCase())).size !== names.length
+      )
+        throw Error("Use a different name for each category.");
+      const changes = new Map(
+        rows.map((r, i) => [existing[+r.dataset.old], names[i]]),
+      );
+      for (const t of state.tasks)
+        t.body.cat = changes.get(t.body.cat) || "General";
+      prefs().cats = names;
+      category = "";
+      modal.close();
+      commit();
+    },
+  );
+  $('[data-act="newCat"]').onclick = () => {
+    $("#cats").insertAdjacentHTML("beforeend", line("", -1));
+    $("#cats").lastElementChild.firstElementChild.focus();
+  };
+}
+function storagePanel() {
+  const p = prefs(),
+    photos = allRecords().filter((t) => !t.personal && t.body.photo);
+  const stats = (items) =>
+    items.length +
+    " photo" +
+    (items.length === 1 ? "" : "s") +
+    " · " +
+    (items.reduce((n, t) => n + t.body.photo.bytes, 0) / 1048576).toFixed(2) +
+    " MB";
+  show(
+    "Photo storage",
+    `<p>Household · ${stats(photos)}</p><p>Pictures are resized to at most 1,280 pixels and compressed to 350 KB or less. Personal photos and hidden sections are excluded from cleanup.</p>
+ <label>Only photos older than (days)<input type="number" name="days" min="1" max="3650" required value="${p.days}"></label>
+ <label>Include<select name="scope"><option value="closed">Completed tasks, bought items & past meals</option><option value="all" ${p.scope === "all" ? "selected" : ""}>All household photos</option></select></label>
+ <p id="count"></p>${button("prune", "Delete eligible photos", "trash-2")}<p>Tasks, meals and shopping items will remain.</p>`,
+    (d) => {
+      p.days = +d.days;
+      p.scope = d.scope;
+      modal.close();
+      commit();
+    },
+  );
+  const form = $("form"),
+    prune = $('[data-act="prune"]');
+  function eligible() {
+    return photos.filter(
+      (t) =>
+        t.body.photo.created <
+          Date.now() - form.elements.days.valueAsNumber * 86400000 &&
+        (form.elements.scope.value === "all" ||
+          t.body.done ||
+          (t.day && t.day < date())),
+    );
+  }
+  function update() {
+    const matches = eligible();
+    $("#count").textContent = stats(matches) + " eligible";
+    prune.disabled = !matches.length || !form.checkValidity();
+  }
+  form.oninput = update;
+  update();
+  prune.onclick = () => {
+    const matches = eligible();
+    if (
+      !matches.length ||
+      !form.reportValidity() ||
+      !confirm("Permanently remove " + stats(matches) + " from the household?")
+    )
+      return;
+    matches.forEach((t) => delete t.body.photo);
+    form.requestSubmit();
+  };
+}
+document.onclick = async (e) => {
+  const btn = e.target.closest("button"),
+    a = btn?.dataset.act;
+  if (a === "menu") return document.body.classList.toggle("expanded");
+  document.body.classList.remove("expanded");
+  if (!a) {
+    const line = e.target.closest(".task-line");
+    if (line && !btn) line.querySelector(".detail").click();
+    return;
+  }
+  const el = btn.closest("article"),
+    id = el?.dataset.id,
+    t = records(page).find((i) => i.id === id),
+    b = t?.body;
+  if (a === "tour") return tour(0);
+  if (a === "previousStep") return tour(step - 1);
+  if (a === "nextStep")
+    return step === steps.length - 1 ? modal.close() : tour(step + 1);
+  if (a === "close") return modal.close();
+  if (a === "account")
+    return show(
+      "Invitations",
+      "<p>Brian & Jessica · Sample household</p><p>This local preview keeps your live invitations private. Open your existing Tout Doux app to invite someone.</p>",
+    );
+  if (a === "dismiss") {
+    state.dismissed = date();
+    return commit();
+  }
+  if (a === "permission") {
+    try {
+      btn.textContent =
+        (await Notification.requestPermission()) === "granted"
+          ? "Alerts enabled"
+          : "Using in-app reminders";
+    } catch {
+      btn.textContent = "Using in-app reminders";
+    }
+    return;
+  }
+  if (a.startsWith("set-")) return settingsPanel(a.slice(4));
+  if (a === "remove") return btn.parentElement.remove();
+  if (a === "sub") {
+    $("#subs").insertAdjacentHTML("beforeend", sub());
+    $("#subs").lastElementChild.children[1].focus();
+    return;
+  }
+  if (a === "add") return page === "meal" ? pickDay() : edit();
+  if (a === "expand") {
+    openTask = openTask === id ? null : id;
+    render();
+    document
+      .querySelector('article[data-id="' + id + '"] .detail')
+      ?.focus({ preventScroll: true });
+    if (openTask) {
+      const card = document.querySelector('article[data-id="' + id + '"]');
+      const rect = card.getBoundingClientRect();
+      const gap = rect.bottom + $("#dock").offsetHeight + 12 - innerHeight;
+      if (gap > 0)
+        window.scrollBy(0, Math.min(gap, Math.max(0, rect.top - 12)));
+    }
+    return;
+  }
+  if (a === "done" && page === "task") return markTask(t, toggleBody(b), b, el);
+  if (a === "edit") return edit(t);
+  if (a === "viewPhoto")
+    return show(
+      esc(b.title),
+      `<img class="full" alt="Attached photo" src="${b.photo.src}">`,
+    );
+  if (a === "plan") return plan(btn.dataset.day, btn.dataset.slot);
+  if (a === "filters")
+    return show(
+      "Filter tasks",
+      `<label>Show<select name="view">${options(Object.keys(views), view)}</select></label><label>Category<select name="category"><option value="">All categories</option>${options(prefs().cats, category)}</select></label>`,
+      (d) => {
+        view = d.view;
+        category = d.category;
+        modal.close();
+        render();
+      },
+      "Apply",
+    );
+  if (a === "grip" && e.detail === 0) return moveOptions(el);
+  if (a === "search") {
+    searching = !searching;
+    query = "";
+    render();
+    $("#search")?.focus();
+    return;
+  }
+  if (a === "star") {
+    const r = mine();
+    if (r.stars.includes(id)) r.stars = r.stars.filter((x) => x !== id);
+    else if (r.stars.length < 3) r.stars.push(id);
+    else return notify("Remove a star before adding another.");
+    return commit();
+  }
+  if (a === "done" || a === "restore") {
+    if (a === "restore") b.deleted = false;
+    else {
+      b.done = !b.done;
+      if (b.subs?.length) {
+        if (b.done) b.subs.forEach((pair) => (pair[1] = true));
+        else b.subs.at(-1)[1] = false;
+      } else if (!b.done && +b.progress === 100) b.progress = 0;
+      if (b.done) mine().stars = mine().stars.filter((x) => x !== id);
+    }
+    return commit();
+  }
+  if (a in titles) {
+    openTask = null;
+    page = a;
+    window.scrollTo(0, 0);
+  } else if (["prev", "next", "now"].includes(a))
+    week = a === "now" ? 0 : week + (a === "next" ? 1 : -1);
+  else if (a in views || ["shared", "private", "reset"].includes(a)) {
+    if (a === "shared" || a === "private") personal = a === "private";
+    view = a in views ? a : "All tasks";
+    query = category = "";
+    searching = false;
+  } else return;
+  render();
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") document.body.classList.remove("expanded");
+});
+let step = 0;
+let steps = [];
+const tourSteps = [
+  [
+    "Start with your list",
+    "house",
+    "Household · Personal",
+    "Switch to Personal for private tasks. Pick Today for a short list or Waiting to see what’s blocked. The line under a task grows with age, reaching full width at 30 days. Tap a task for notes and activity. Check the circle to finish it. Find past work under Recently completed.",
+  ],
+  [
+    "Set priorities",
+    "grip-vertical",
+    "Press, hold and drag",
+    "Move a task by its six dots. Tap them for buttons, or focus them and press ↑ or ↓. Combined rank blends your order with stars and other votes. Undo reverses your last move.",
+  ],
+  [
+    "Plan your meals",
+    "cooking-pot",
+    "Dinner · 7 days",
+    "Tap an empty dinner to plan it. Use the gear to include breakfast or lunch and set a daily reminder while the preview is open.",
+  ],
+  [
+    "Shop together",
+    "shopping-basket",
+    "To buy · In the cart",
+    "Add an item with optional quantity, store and price. Filter by store, then check off what’s in your cart. The total includes all priced items in the current list.",
+  ],
+  [
+    "Make it yours",
+    "settings",
+    "Menu · Household settings",
+    "Use Menu sections to choose what appears for your household. Customize fields and categories, or clean up old photos. Personal photos stay out of household cleanup.",
+  ],
+];
+function tour(index) {
+  if (index === 0)
+    steps = tourSteps.filter(
+      ([, symbol]) =>
+        (symbol !== symbols.meal && symbol !== symbols.shop) ||
+        sectionVisible(symbol === symbols.meal ? "meal" : "shop"),
+    );
+  step = index;
+  const [title, symbol, caption, body] = steps[index];
+  show(
+    "Quick tour",
+    `<div class="tour">
+ <div class="illustration">${icon(symbol)}<strong>${caption}</strong><img src="gaston.svg" alt=""></div>
+ <small>Step ${index + 1} of ${steps.length}</small><h2>${title}</h2><p>${body}</p>
+ <div class="tour-nav">${index ? button("previousStep", "Back", "chevron-left") : button("close", "Skip")}<div aria-hidden="true">${steps.map((_, i) => '<b class="' + (i === index ? "here" : "") + '"></b>').join("")}</div>
+ ${button("nextStep", index === steps.length - 1 ? "Done" : "Next", "", "primary")}</div></div>`,
+  );
+  modal.querySelector('[data-act="nextStep"]').focus();
+}
+let ready = false,
+  checking = false;
+function applyRelease() {
+  if (
+    !ready ||
+    !state ||
+    document.hidden ||
+    modal.open ||
+    drag.busy() ||
+    writing ||
+    saveFailed ||
+    $("input:focus") ||
+    $("output:not([hidden])") ||
+    document.body.classList.contains("expanded")
+  )
+    return;
+  ready = false;
+  sessionStorage.setItem(
+    "td:resume",
+    JSON.stringify({
+      page,
+      personal,
+      view,
+      sort,
+      week,
+      storeFilter,
+      category,
+      query,
+      searching,
+      scroll: scrollY,
+    }),
+  );
+  location.reload();
+}
+async function checkRelease() {
+  if (document.hidden || checking) return;
+  checking = true;
+  try {
+    const res = await fetch("./version.json", { cache: "no-store" });
+    if (!res.ok) return;
+    const { version } = await res.json();
+    ready = !!version && version !== window.previewVersion;
+    applyRelease();
+  } catch {
+  } finally {
+    checking = false;
+  }
+}
+window.addEventListener("focus", checkRelease);
+document.addEventListener("visibilitychange", checkRelease);
+setInterval(checkRelease, 30000);
+setInterval(applyRelease, 1000);

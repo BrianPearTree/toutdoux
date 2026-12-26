@@ -1,0 +1,19 @@
+{
+  "name": "toutdoux",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src.js --bundle --minify --outfile=app.js",
+    "release": "npm run build && node release.mjs",
+    "preview-build": "node preview-build.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.99.1",
+    "esbuild": "0.25.12",
+    "lucide": "0.468.0"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2",
+    "prettier": "3.6.2"
+  }
+}

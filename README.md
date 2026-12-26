@@ -10,6 +10,12 @@ Open http://127.0.0.1:4188/ and try the local sample household. Edits stay in th
 
 Open Quick tour below the list or in the menu. Use the gear to configure each section. Dinner is enabled by default. Daily reminders run while the app is open. Shopping prices are line totals in USD. Shared photos are resized before syncing. Review eligible photos under Photo storage before confirming deletion.
 
+Use Household settings → Menu sections to hide Meal plan or Shopping list for everyone. Hiding a section keeps its data and pauses its reminders.
+
+## Task cards
+
+Tap a card to expand notes, subtasks, dates and activity. The line under an active task grows with age, changing color at 7, 14 and 30 days. Older tasks with unknown dates can be dated in Edit task. Recently completed covers the last seven calendar days. Weekly totals start Monday. Task settings offers automatic archiving after 30, 60 or 90 days. It defaults to Never. Find archived tasks in Filters.
+
 ## Design
 
 Household members can edit shared tasks. Personal tasks are private. Drag the six dots in either ranking view, or tap for arrows. On mobile hold the dots briefly before dragging. Undo is available for eight seconds. Household scores sum each member's reciprocal rank plus one point per star. Unranked tasks get no rank points. Category filters preserve the same ordering. Personal ordering stays local. Today includes due dates and today's picks. Ready now excludes blocked tasks and future start or ready dates. Trash retains tasks until restored.
@@ -18,7 +24,7 @@ The app caches its shell on localhost or HTTPS. Signed-in tasks and pending writ
 
 ## Development
 
-The built app is included. To rebuild with Node 24 run npm ci and npm run release. The build generates a cache version. With the server running, run npx playwright install chromium and node release-test.mjs against the staged /toutdoux/ path on port 4190. The database is already provisioned on cuijydfvrsymtrjnuejh. schema.sql records the initial setup. test.sql uses temporary identities in a rolled-back transaction.
+The built app is included. To rebuild with Node 24 run npm ci and npm run release. The build generates a cache version. With the server running, run npx playwright install chromium and node release-test.mjs against the staged /toutdoux/ path on port 4190. The database is already provisioned on cuijydfvrsymtrjnuejh. schema.sql records the initial setup and planner.sql adds the household planner. test.sql uses temporary identities in a rolled-back transaction.
 
 ## GitHub Pages
 
