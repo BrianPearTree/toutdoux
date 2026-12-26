@@ -1,9 +1,9 @@
-const key = "toutdoux-5",
+const key = "toutdoux-6",
   files = [
     "./",
     "index.html",
-    "style.css",
-    "app.js",
+    "style.css?v=6",
+    "app.js?v=6",
     "gaston.svg",
     "manifest.json",
   ];
