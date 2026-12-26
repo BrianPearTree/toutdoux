@@ -122,7 +122,10 @@ export function taskDetails(b, esc, enabled, button) {
     ? field("Start", b.start) + field("Ready again", b.ready)
     : "";
   const details =
-    field("Created", createdDay(b) || "Unknown") +
+    field(
+      "Created",
+      (createdDay(b) || "Unknown") + (b.estimatedDay ? " (estimated)" : ""),
+    ) +
     dates +
     (enabled("due") ? field("Due", b.due) : "") +
     (enabled("project") ? field("Project", b.project) : "") +

@@ -76,6 +76,21 @@ try {
       await create("Shared task");
       await click("star");
       await sync();
+      await click("planning");
+      await p.locator(".lane").last().locator("[data-act=weekConfig]").click();
+      await p.fill("[name=name]", "Long weekend");
+      await p.fill("[name=capacity]", "1");
+      await p.click("dialog header .primary");
+      await sync();
+      await p.getByText("Legacy", { exact: true }).click();
+      await p.selectOption(
+        "[name=week]",
+        await p.locator(".lane").last().getAttribute("data-week"),
+      );
+      await p.click("dialog header .primary");
+      await sync();
+      assert.ok(tables.td_tasks[0].body.createdDay);
+      assert.equal(tables.td_tasks[0].body.estimatedDay, true);
       await click("meal");
       await click("plan");
       await create("Family dinner");
@@ -99,6 +114,13 @@ try {
       await click("close");
     } else {
       await p.getByText("Shared task").waitFor();
+      await p
+        .locator(".sprint-label")
+        .filter({ hasText: "Long weekend" })
+        .waitFor();
+      await click("planning");
+      await p.locator(".lane").last().getByText("Legacy").waitFor();
+      await click("task");
       await p.setViewportSize({ width: 375, height: 812 });
       for (const name of ["shop", "meal", "set-shop", "set-meal"])
         assert.equal(await p.locator('[data-act="' + name + '"]').count(), 0);

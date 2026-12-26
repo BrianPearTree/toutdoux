@@ -12,9 +12,13 @@ Open Quick tour below the list or in the menu. Use the gear to configure each se
 
 Use Household settings → Menu sections to hide Meal plan or Shopping list for everyone. Hiding a section keeps its data and pauses its reminders.
 
+## Weekly planning
+
+Drag a task from the backlog to a Monday–Sunday sprint, or tap it to choose a week and position. Edit a week's name and task limit with its pencil. Completed tasks count toward capacity. Sprint order groups planned tasks chronologically, followed by the backlog. Switch back to either ranking view without losing your plan. Personal week labels and limits stay on this device.
+
 ## Task cards
 
-Tap a card to expand notes, subtasks, dates and activity. The line under an active task grows with age, changing color at 7, 14 and 30 days. Older tasks with unknown dates can be dated in Edit task. Recently completed covers the last seven calendar days. Weekly totals start Monday. Task settings offers automatic archiving after 30, 60 or 90 days. It defaults to Never. Find archived tasks in Filters.
+Tap a card to expand notes, subtasks, dates and activity. The line under an active task grows with age, changing color at 7, 14 and 30 days. Older tasks with unknown creation dates use the current date as an editable estimate. Recently completed covers the last seven calendar days. Weekly totals start Monday. Task settings offers automatic archiving after 30, 60 or 90 days. It defaults to Never. Find archived tasks in Filters.
 
 ## Design
 

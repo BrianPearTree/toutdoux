@@ -1,3 +1,4 @@
+import { planning, supplyDates, weekFor } from "./preview/planning.js";
 import {
   age,
   ageBar,
@@ -59,6 +60,7 @@ import {
   ImagePlus,
   Pencil,
   ListChecks,
+  Columns3,
   Minus,
   CircleHelp,
 } from "lucide";
@@ -98,6 +100,7 @@ const icons = {
   ImagePlus,
   Pencil,
   ListChecks,
+  Columns3,
   Minus,
   CircleHelp,
 };
@@ -341,15 +344,21 @@ const fieldGroups = {
     photo: "Photo",
   },
 };
-const titles = { task: "Tasks", meal: "Meal plan", shop: "Shopping list" };
+const titles = {
+  task: "Tasks",
+  planning: "Planning",
+  meal: "Meal plan",
+  shop: "Shopping list",
+};
 const symbols = {
   task: "list-checks",
+  planning: "columns-3",
   meal: "cooking-pot",
   shop: "shopping-basket",
 };
 const slots = ["Breakfast", "Lunch", "Dinner"];
 const sectionVisible = (k) =>
-  prefs().sections?.[k] !== false || !["meal", "shop"].includes(k);
+  prefs().sections?.[k] !== false || !["planning", "meal", "shop"].includes(k);
 const settings = {
   sections: "Menu sections",
   task: "Task settings",
@@ -402,9 +411,10 @@ let page = "task",
   searching = false;
 const prefs = () => state.prefs,
   enabled = (k, f) => prefs().fields[k].includes(f);
-const records = (k) => (k === "task" ? state.tasks : state[k]);
+const records = (k) =>
+  k === "task" || k === "planning" ? state.tasks : state[k];
 const allRecords = () =>
-  Object.keys(titles).filter(sectionVisible).flatMap(records);
+  Object.keys(fieldGroups).filter(sectionVisible).flatMap(records);
 const dayName = (
   d,
   opts = { weekday: "short", month: "short", day: "numeric" },
@@ -509,7 +519,10 @@ async function load(id) {
       notify("Tout Doux updated");
     }
   }
-  if (!cached) save();
+  if (supplyDates(state.tasks, date()) || !cached) {
+    baseline = snapshot();
+    save();
+  }
   render();
   checkReminder();
   sync();
@@ -660,23 +673,29 @@ async function sync(manual = false) {
       if (s.dirty[id] === version) delete s.dirty[id];
     }
     if (s !== state) return;
-    const planner = [...entries()]
+    const plannerRows = [...entries()]
       .filter(([k]) => k.includes(":") || k === "prefs")
       .map(([id, body]) => ({ id, body }));
     const [tasks, plans, ranks] = await Promise.all([
       fetchRows("td_tasks", s.tasks),
-      fetchRows("td_planner", planner),
+      fetchRows("td_planner", plannerRows),
       checked(db.from("td_ranks").select()),
     ]);
     if (s !== state || Object.keys(s.dirty).length) return;
-    if (modal.open || drag.busy()) {
+    if (modal.open || planner.busy() || drag.busy()) {
       status = "Synced";
       save();
       return;
     }
+    const estimates = new Map(
+      s.tasks
+        .filter((t) => t.body.estimatedDay)
+        .map((t) => [t.id, t.body.createdDay]),
+    );
     s.tasks = tasks.filter(
       (t) => validBody(t.body) && typeof t.body.cat === "string",
     );
+    supplyDates(s.tasks, date(), estimates);
     s.meal = [];
     s.shop = [];
     for (const { id, body } of plans) {
@@ -720,7 +739,8 @@ async function sync(manual = false) {
         status = "Saving…";
         setTimeout(sync, 300);
       }
-      if (!modal.open && !drag.busy() && !$("input:focus")) render();
+      if (!modal.open && !planner.busy() && !drag.busy() && !$("input:focus"))
+        render();
     }
   }
 }
@@ -975,6 +995,8 @@ function render() {
         ? "Invitations"
         : "Household";
   drag.cancel();
+  planner.reset();
+  document.body.classList.toggle("planning-page", page === "planning");
   const brand = `<div class="brand"><img src="gaston.svg" alt="Gaston"><span>Tout <i>Doux</i></span></div>`;
   const destinations = Object.keys(titles)
     .filter(sectionVisible)
@@ -1001,7 +1023,11 @@ function render() {
  <div class="bottom">${button("tour", "Quick tour", "circle-help")}${button("account", accountLabel, "users")}<div class="profile"><span>${esc(me()?.name?.slice(0, 1) || "T")}</span><div>${esc(me()?.name || "Account")}<br><small>${status}</small></div></div></div>`;
   $("#dock").innerHTML = destinations + button("menu", "Menu", "menu");
   const add =
-    page === "task" ? "Add task" : page === "meal" ? "Plan meal" : "Add item";
+    page === "task" || page === "planning"
+      ? "Add task"
+      : page === "meal"
+        ? "Plan meal"
+        : "Add item";
   const currentTime = new Date().toTimeString().slice(0, 5);
   const remind =
     sectionVisible("meal") &&
@@ -1011,9 +1037,9 @@ function render() {
   $("main").innerHTML =
     `<div class="mast">${brand}${button("account", accountLabel, "users")}</div>
  ${remind ? `<div id="reminder">${icon("bell")}<span>${esc(mealSummary())}</span>${safeButton("dismiss", "Dismiss", "x")}</div>` : ""}
- <header class="top"><div><small>${page === "task" ? dayName(date(), { weekday: "long", month: "long", day: "numeric" }) : "Shared with household"}</small><h1>${titles[page]}</h1></div>
- ${safeButton("set-" + page, "Settings", "settings")}${button("add", add, "plus", "primary")}</header>
- ${page === "task" ? taskList() : page === "meal" ? mealPlan() : shopping()}
+ <header class="top"><div><small>${page === "planning" ? (personal ? "Private to me" : "Shared with household") : page === "task" ? dayName(date(), { weekday: "long", month: "long", day: "numeric" }) : "Shared with household"}</small><h1>${titles[page]}</h1></div>
+ ${page === "planning" ? "" : safeButton("set-" + page, "Settings", "settings")}${button("add", add, "plus", "primary")}</header>
+ ${page === "planning" ? planner.board() : page === "task" ? taskList() : page === "meal" ? mealPlan() : shopping()}
  <div class="footnote">${button("tour", "Quick tour", "circle-help")}${uid === "demo" ? button("account", "Demo · Sign in to sync", "cloud") : button("sync", status, "refresh-cw")}</div>`;
   paint();
   if ($("#recent"))
@@ -1021,8 +1047,11 @@ function render() {
       if (e.target.isConnected) recentOpen = e.target.open;
     };
   if ($("#sort"))
+    $("#sort").value = sprintMode() ? "sprint" : personal ? "My ranking" : sort;
+  if ($("#sort"))
     $("#sort").onchange = (e) => {
-      sort = e.target.value;
+      listMode = e.target.value === "sprint" ? "auto" : "rank";
+      if (listMode === "rank") sort = e.target.value;
       render();
     };
   if ($("#search"))
@@ -1102,6 +1131,72 @@ function markTask(t, next, old, el) {
   }, 8000);
 }
 
+let listMode = "auto";
+const sprintMode = () =>
+  sectionVisible("planning") &&
+  listMode !== "rank" &&
+  planner.used() &&
+  !["Archived", "Completed", "Trash"].includes(view);
+const planner = planning({
+  date,
+  esc,
+  icon,
+  button,
+  show,
+  modal,
+  notify,
+  render,
+  waiting,
+  personal: () => personal,
+  rows: () => state.tasks.filter((t) => t.personal === personal),
+  rank: (a, b) => {
+    if (!personal) return score(b.id) - score(a.id);
+    const order = state.privateOrder;
+    return (
+      (order.includes(a.id) ? order.indexOf(a.id) : Infinity) -
+      (order.includes(b.id) ? order.indexOf(b.id) : Infinity)
+    );
+  },
+  config: () => (personal ? state.privateWeeks : prefs().weeks) || {},
+  saveConfig: (weeks) => {
+    if (personal) state.privateWeeks = weeks;
+    else prefs().weeks = weeks;
+  },
+  commit: (changed) => {
+    if (changed) {
+      listMode = "auto";
+      view = "All tasks";
+      query = category = "";
+      searching = false;
+      openTask = null;
+    }
+    commit();
+  },
+  undo: (message, undo) => {
+    const owner = uid;
+    const toast = $("output");
+    clearTimeout(timer);
+    toast.innerHTML = esc(message) + button("undo", "Undo");
+    toast.hidden = false;
+    toast.querySelector("button").onclick = () => {
+      toast.hidden = true;
+      if (owner === uid) undo();
+    };
+    timer = setTimeout(() => {
+      toast.hidden = true;
+      toast.textContent = "";
+    }, 8000);
+  },
+});
+function orderPicker() {
+  const planned =
+    sectionVisible("planning") &&
+    planner.used() &&
+    !["Completed", "Archived", "Trash"].includes(view);
+  if (personal && !planned) return "";
+  return `<select aria-label="Task order" id="sort">${planned ? '<option value="sprint">Sprint order</option>' : ""}${personal ? "" : '<option value="Household">Combined rank</option>'}<option>My ranking</option></select>`;
+}
+
 function taskList() {
   const all = state.tasks.filter((t) => t.personal === personal);
   const order = personal ? state.privateOrder : mine().order;
@@ -1123,22 +1218,24 @@ function taskList() {
   if (["Completed", "Archived"].includes(view)) list.sort(newest);
   const tabs = ["Today", "All tasks", "Waiting"];
   return `<div class="spaces"><div class="switch">${button("shared", "Household", "house", personal ? "" : "active")}${button("private", "Personal", "lock", personal ? "active" : "")}</div>
- ${personal ? "" : `<select aria-label="Task order" id="sort"><option value="Household">Combined rank</option><option ${sort === "My ranking" ? "selected" : ""}>My ranking</option></select>`}</div>
+ ${orderPicker()}</div>
  <div class="tabs">${tabs.map((v) => button(v, v, "", v === view ? "current" : "")).join("")}${safeButton("search", "Search", "search")}${safeButton("filters", "Filters", "sliders-horizontal")}</div>
  ${searching ? `<input aria-label="Search tasks" id="search" placeholder="Search tasks" value="${esc(query)}">` : ""}
  ${category || !tabs.includes(view) ? button("reset", esc([view, category].filter(Boolean).join(" · ")), "x", "chip") : ""}
- <div id="rows">${list.map((t) => row(t, "task")).join("") || '<p class="empty">No tasks in this view.</p>'}</div>
+ <div id="rows">${(sprintMode() ? planner.group(list, row) : list.map((t) => row(t, "task")).join("")) || '<p class="empty">No tasks in this view.</p>'}</div>
  ${recentSection(all)}
- ${sort === "My ranking" && !personal ? `<p class="hint">Drag or tap the dots to reorder · ${mine().stars.length} of 3 stars used</p>` : ""}`;
+ ${!sprintMode() && sort === "My ranking" && !personal ? `<p class="hint">Drag or tap the dots to reorder · ${mine().stars.length} of 3 stars used</p>` : ""}`;
 }
 function row(t, k) {
   const b = t.body,
-    manual = k === "task" && !b.done && !b.deleted;
+    manual = k === "task" && !b.done && !b.deleted && !sprintMode();
   let subline = [];
   if (k === "task" && b.done) subline.push(completedText(b));
   else if (k === "task") {
     if (enabled(k, "cat")) subline.push(b.cat);
     if (enabled(k, "who")) subline.push(b.who);
+    if (!sprintMode() && sectionVisible("planning") && weekFor(t))
+      subline.push(planner.label(weekFor(t)));
     if (waiting(b))
       subline.push(
         b.blocked
@@ -1161,7 +1258,7 @@ function row(t, k) {
  <button aria-label="Toggle completion" class="circle ${b.done ? "done" : ""}" data-act="done">${b.done ? icon("check") : ""}</button>
  <button type="button" class="detail" data-act="${card ? "expand" : "edit"}" ${card ? 'aria-expanded="' + expanded + '"' : ""}><strong>${esc(b.title)}</strong>${card ? '<span class="age">' + esc(age(b)) + "</span>" : ""}<span>${k === "task" && enabled(k, "cat") ? `<b style="background:${color(b.cat)}"></b>` : ""}${esc(subline.filter(Boolean).join(" · "))}</span>${note ? `<span class="note-line">${esc(b.notes)}</span>` : ""}</button>
  ${enabled(k, "photo") && b.photo ? `<button class="photo-btn" aria-label="View photo" data-act="viewPhoto">${img(b)}</button>` : ""}
- ${k === "shop" ? (enabled(k, "price") && b.price ? money(b.price) : "") : b.deleted ? button("restore", "Restore") : !personal && !b.done ? `<button aria-label="Star priority" class="${mine().stars.includes(t.id) ? "gold" : "star"}" data-act="star">${icon("star")}</button>` : ""}${card ? "</div>" : ""}${expanded ? taskDetails(b, esc, (f) => enabled("task", f), button) : ""}${card ? ageBar(b) : ""}</article>`;
+ ${k === "shop" ? (enabled(k, "price") && b.price ? money(b.price) : "") : b.deleted ? button("restore", "Restore") : !personal && !b.done ? `<button aria-label="Star priority" class="${mine().stars.includes(t.id) ? "gold" : "star"}" data-act="star">${icon("star")}</button>` : ""}${card ? "</div>" : ""}${expanded ? taskDetails(b, esc, (f) => enabled("task", f), button) : ""}${expanded && !b.done && !b.deleted && sectionVisible("planning") ? button("assignSprint", "Schedule · " + esc(planner.label(weekFor(t))), "calendar", "assign-sprint") : ""}${card ? ageBar(b) : ""}</article>`;
 }
 function mealPlan() {
   const start = week * 7;
@@ -1273,7 +1370,7 @@ function photoEditor(initial) {
   return () => photo;
 }
 function edit(t, day, slot) {
-  const k = page,
+  const k = page === "planning" ? "task" : page,
     isTask = k === "task",
     isMeal = k === "meal";
   const b =
@@ -1324,7 +1421,7 @@ function edit(t, day, slot) {
     : "";
   const basic = isTask
     ? `<div class="grid">${t?.personal || (!t && personal) ? "" : who}${field("due", "Due date", "date")}</div>${box("today", "Add to Today", b.today === date())}${photo}
- <details ${t ? "open" : ""}><summary>More details</summary><div class="grid">${cat}${field("project", "Project")}${field("progress", "Progress %", "number", "min=0 max=100")}</div>${subs}${dates}${t && !b.createdDay ? `<label>Original creation date (optional)<input name="createdDay" type="date" max="${date()}"></label>` : ""}${box("blocked", "Blocked", b.blocked)}${notes}</details>`
+ <details ${t ? "open" : ""}><summary>More details</summary><div class="grid">${cat}${field("project", "Project")}${field("progress", "Progress %", "number", "min=0 max=100")}</div>${subs}${dates}${t && (!b.createdDay || b.estimatedDay) ? `<label>Created (estimated · correct if known)<input name="createdDay" value="${esc(b.createdDay)}" type="date" max="${date()}"></label>` : ""}${box("blocked", "Blocked", b.blocked)}${notes}</details>`
     : isMeal
       ? who + notes + photo
       : `<div class="grid">${field("qty", "Quantity")}${field("price", "Price · total ($)", "number", 'min=0 step=0.01 inputmode="decimal"')}</div>${field("store", "Store", "text", 'list="stores"')}<datalist id="stores">${options([...new Set(state.shop.map((t) => t.body.store).filter(Boolean))])}</datalist>${photo}${notes}`;
@@ -1343,7 +1440,17 @@ function edit(t, day, slot) {
       d.title = d.title.trim();
       if (!d.title) throw Error("Enter a name.");
       const body = { ...b, ...d, photo: getPhoto() };
-      if (isTask && !t) body.createdDay = date();
+      if (isTask && !t) {
+        body.createdDay = date();
+        if (page === "planning" && day) {
+          body.sprint = day;
+          listMode = "auto";
+        }
+      }
+      if (isTask && t && b.estimatedDay) {
+        body.createdDay = d.createdDay || b.createdDay;
+        if (body.createdDay !== b.createdDay) delete body.estimatedDay;
+      }
       const existingTask = !!t;
       if (isTask) {
         body.today = d.today ? date() : "";
@@ -1431,11 +1538,15 @@ function settingsPanel(k) {
     return show(
       "Menu sections",
       `<p>Choose what everyone in this household sees. The Tasks section is always visible.</p>
- ${box("meal", "Meal plan", sectionVisible("meal"))}
+ ${box("planning", "Planning", sectionVisible("planning"))}${box("meal", "Meal plan", sectionVisible("meal"))}
  ${box("shop", "Shopping list", sectionVisible("shop"))}
  <p>Hidden sections keep their data. Hiding Meal plan also pauses its reminders.</p>`,
       (d) => {
-        prefs().sections = { meal: !!d.meal, shop: !!d.shop };
+        prefs().sections = {
+          planning: !!d.planning,
+          meal: !!d.meal,
+          shop: !!d.shop,
+        };
         modal.close();
         commit();
         checkReminder();
@@ -1662,6 +1773,9 @@ document.onclick = async (e) => {
     }
     return;
   }
+  if (a === "assignSprint") return planner.choose(t);
+  if (page === "planning" && planner.action(a, btn, (d) => edit(null, d)))
+    return;
   if (a.startsWith("set-")) return settingsPanel(a.slice(4));
   if (a === "remove") return btn.parentElement.remove();
   if (a === "sub") {
@@ -1734,12 +1848,21 @@ document.onclick = async (e) => {
   }
   if (a in titles) {
     openTask = null;
+    if (page === "planning" && a === "task") {
+      listMode = "auto";
+      view = "All tasks";
+      query = category = "";
+      searching = false;
+    }
     page = a;
     window.scrollTo(0, 0);
   } else if (["prev", "next", "now"].includes(a))
     week = a === "now" ? 0 : week + (a === "next" ? 1 : -1);
   else if (a in views || ["shared", "private", "reset"].includes(a)) {
-    if (a === "shared" || a === "private") personal = a === "private";
+    if (a === "shared" || a === "private") {
+      personal = a === "private";
+      listMode = "auto";
+    }
     view = a in views ? a : "All tasks";
     query = category = "";
     searching = false;
@@ -1762,7 +1885,7 @@ const tourSteps = [
     "Set priorities",
     "grip-vertical",
     "Press, hold and drag",
-    "Move a task by its six dots. Tap them for buttons, or focus them and press ↑ or ↓. Combined rank blends your order with stars and other votes. Undo reverses your last move.",
+    "Use Planning to move tasks between weeks and set weekly limits. In rank views, move a task by its six dots. Tap them for buttons, or focus them and press ↑ or ↓. Combined rank blends your order with stars and other votes. Undo reverses your last move.",
   ],
   [
     "Plan your meals",
@@ -1810,6 +1933,7 @@ function applyRelease() {
     !state ||
     document.hidden ||
     modal.open ||
+    planner.busy() ||
     drag.busy() ||
     writing ||
     saveFailed ||
