@@ -1,0 +1,7 @@
+{
+  "name": "Tout Doux",
+  "short_name": "Tout Doux",
+  "start_url": "./",
+  "display": "standalone",
+  "icons": [{ "src": "gaston.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
