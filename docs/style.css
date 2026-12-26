@@ -445,8 +445,15 @@ output {
   display: none;
 }
 @media (max-width: 850px) {
+  .mobile-mark button {
+    font: 600 14px system-ui;
+    background: #e2eddf;
+    min-height: 44px;
+  }
   .mobile-mark {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     font: bold 22px Georgia;
     margin: 0 0 14px 6px;
     letter-spacing: -0.7px;
