@@ -2,23 +2,27 @@
 
 Run from this directory with Python 3.
 
-    python3 -m http.server 4188 --bind 127.0.0.1
+    python3 -m http.server 4188 --bind 127.0.0.1 --directory docs
 
 Open http://127.0.0.1:4188/ and try the local sample household. Edits stay in that browser. Use the sidebar to sign in with email. If confirmation redirects elsewhere, return here and sign in after confirming. Choose a name and leave the code empty to create a household. The creator can select Invite someone from the account panel. Each link works once for seven days. Share it privately by email draft, copy, or the device share menu. Unused invitations can be revoked. Opening a link fills the invitation code after sign-in in the same tab. Alternatively enter the code manually on first sign-in. Membership is fixed after onboarding.
 
+## Household tools
+
+Open Quick tour below the list or in the menu. Use the gear to configure each section. Dinner is enabled by default. Daily reminders run while the app is open. Shopping prices are line totals in USD. Shared photos are resized before syncing. Review eligible photos under Photo storage before confirming deletion.
+
 ## Design
 
-Household members can edit shared tasks. Personal tasks are private. Use My ranking to drag tasks or move them with arrows. Household scores sum each member's reciprocal rank plus one point per star. Unranked tasks get no rank points. Category filters preserve the same ordering. Personal ordering stays local. Today includes due dates and today's picks. Ready now excludes blocked tasks and future start or ready dates. Trash retains tasks until restored.
+Household members can edit shared tasks. Personal tasks are private. Drag the six dots in either ranking view, or tap for arrows. On mobile hold the dots briefly before dragging. Undo is available for eight seconds. Household scores sum each member's reciprocal rank plus one point per star. Unranked tasks get no rank points. Category filters preserve the same ordering. Personal ordering stays local. Today includes due dates and today's picks. Ready now excludes blocked tasks and future start or ready dates. Trash retains tasks until restored.
 
 The app caches its shell on localhost or HTTPS. Signed-in tasks and pending writes are cached per account in browser storage. Keep the same browser profile and reconnect before clearing data. Open tabs poll every 20 seconds and refresh on reconnect. Concurrent edits to a task use last write wins. Use one tab for offline changes. Data is unencrypted on the device. Sign out on shared devices after syncing.
 
 ## Development
 
-The built app is included. To rebuild with Node 24 run npm ci and npm run build. Bump the cache version in sw.js after changes. With the server running, run npx playwright install chromium and node smoke.mjs. The database is already provisioned on cuijydfvrsymtrjnuejh. schema.sql records the initial setup. test.sql uses temporary identities in a rolled-back transaction.
+The built app is included. To rebuild with Node 24 run npm ci and npm run release. The build generates a cache version. With the server running, run npx playwright install chromium and node release-test.mjs against the staged /toutdoux/ path on port 4190. The database is already provisioned on cuijydfvrsymtrjnuejh. schema.sql records the initial setup. test.sql uses temporary identities in a rolled-back transaction.
 
 ## GitHub Pages
 
-Run `npm run release` after bumping the cache version. Commit the generated docs directory to main in BrianPearTree/toutdoux. In Settings → Pages select Deploy from a branch, main, /docs. The target URL is https://brianpeartree.github.io/toutdoux/. Only publish the six app files and .nojekyll in docs. Do not put secrets in the repository. All Pages projects under the same hostname share a browser origin, so only use this host alongside trusted sites.
+Run `npm run release` to generate versioned assets. Commit the generated docs directory to main in BrianPearTree/toutdoux. In Settings → Pages select Deploy from a branch, main, /docs. The target URL is https://brianpeartree.github.io/toutdoux/. Only publish the generated app files and .nojekyll in docs. Do not put secrets in the repository. All Pages projects under the same hostname share a browser origin, so only use this host alongside trusted sites.
 
 ## Google sign-in
 
