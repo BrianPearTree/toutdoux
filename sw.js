@@ -30,3 +30,26 @@ self.onfetch = (e) => {
         .then((r) => r || fetch(e.request)),
     );
 };
+
+self.onpush = (event) => {
+  const day = event.data?.json()?.day;
+  event.waitUntil(
+    self.registration.showNotification("Tout Doux", {
+      body: "Time to check today’s meal plan.",
+      tag: "meal-" + day,
+      icon: "gaston.svg",
+    }),
+  );
+};
+self.onnotificationclick = (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const pages = await self.clients.matchAll({ type: "window" });
+      const page = pages.find((p) => p.url.startsWith(self.registration.scope));
+      return page
+        ? page.focus()
+        : self.clients.openWindow(self.registration.scope);
+    })(),
+  );
+};

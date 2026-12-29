@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 const home = crypto.randomUUID(),
-  base = "http://127.0.0.1:4190/toutdoux/";
+  base = process.env.BASE_URL || "http://127.0.0.1:4190/toutdoux/";
 const tables = {
   td_tasks: [
     {
@@ -17,7 +17,7 @@ const tables = {
   td_ranks: [],
 };
 try {
-  for (const uid of [home, crypto.randomUUID()]) {
+  for (const [device, uid] of [home, home, crypto.randomUUID()].entries()) {
     const p = await browser.newPage();
     p.setDefaultTimeout(4500);
     p.on("pageerror", console.error);
@@ -43,10 +43,24 @@ try {
       if (name === "td_members")
         return r.fulfill({ json: [{ id: uid, home, name: "Member" }] });
       const rows = tables[name];
+      const expected = q.get("body->>_version");
       const matching = rows.filter(
-        (t) => !q.has("id") || q.get("id").includes(t.id),
+        (t) =>
+          (!t.personal || t.owner === uid) &&
+          (!q.has("id") || q.get("id").includes(t.id)) &&
+          (!expected ||
+            (expected === "is.null"
+              ? !t.body._version
+              : expected === "eq." + t.body._version)),
       );
-      if (method === "POST") rows.push(req.postDataJSON());
+      if (method === "POST") {
+        const row = req.postDataJSON();
+        if (rows.some((t) => t.id === row.id))
+          return r.fulfill({ status: 409, json: { code: "23505" } });
+        rows.push(row);
+      }
+      if (req.headers().accept?.includes("object+json"))
+        return r.fulfill({ json: matching[0] });
       if (method === "PATCH")
         for (const t of matching) Object.assign(t, req.postDataJSON());
       if (method === "DELETE")
@@ -71,6 +85,21 @@ try {
     };
     await sync();
     await p.getByText("Legacy").waitFor();
+    if (device === 1) {
+      await click("planning");
+      await click("private");
+      await p.getByText("Private week", { exact: true }).first().waitFor();
+      await click("task");
+      await click("private");
+      assert.deepEqual(
+        await p
+          .locator("#rows article")
+          .evaluateAll((rows) => rows.map((row) => row.dataset.id)),
+        tables.td_tasks.find((t) => t.id === uid).body.order,
+      );
+      await p.close();
+      continue;
+    }
     if (uid === home) {
       await click("add");
       await create("Shared task");
@@ -91,6 +120,31 @@ try {
       await sync();
       assert.ok(tables.td_tasks[0].body.createdDay);
       assert.equal(tables.td_tasks[0].body.estimatedDay, true);
+      await click("private");
+      await p.locator(".lane").last().locator("[data-act=weekConfig]").click();
+      await p.fill("[name=name]", "Private week");
+      await p.click("dialog header .primary");
+      await sync();
+      const personal = tables.td_tasks.find((t) => t.id === uid);
+      assert.equal(personal.personal, true);
+      assert.equal(personal.owner, uid);
+      assert.ok(!JSON.stringify(tables.td_ranks).includes("Private week"));
+      await click("task");
+      await click("private");
+      for (const title of ["Private one", "Private two"]) {
+        await click("add");
+        await create(title);
+      }
+      const first = await p
+        .locator("#rows article")
+        .first()
+        .getAttribute("data-id");
+      await click("grip");
+      await click("down");
+      await sync();
+      assert.equal(personal.body.order.length, 2);
+      assert.equal(personal.body.order[1], first);
+      await click("shared");
       await click("meal");
       await click("plan");
       await create("Family dinner");
@@ -109,11 +163,33 @@ try {
       await p.click("dialog header .primary");
       await sync();
       await p.getByRole("heading", { name: "Tasks" }).waitFor();
+      const shared = tables.td_tasks.find(
+        (t) => t.body.title === "Shared task",
+      );
+      await p
+        .locator("article")
+        .filter({ hasText: "Shared task" })
+        .locator(".detail")
+        .click();
+      await click("edit");
+      await p.fill("[name=title]", "Local edit");
+      shared.body = {
+        ...shared.body,
+        title: "Remote edit",
+        _version: crypto.randomUUID(),
+      };
+      await p.click("dialog header .primary");
+      await p.locator("[name=choice]").waitFor();
+      assert.equal(shared.body.title, "Remote edit");
+      await p.selectOption("[name=choice]", "remote");
+      await p.click("dialog header .primary");
+      await sync();
+      await p.getByText("Remote edit", { exact: true }).waitFor();
       await click("tour");
       await p.getByText("Step 1 of 3").waitFor();
       await click("close");
     } else {
-      await p.getByText("Shared task").waitFor();
+      await p.getByText("Remote edit", { exact: true }).waitFor();
       await p
         .locator(".sprint-label")
         .filter({ hasText: "Long weekend" })

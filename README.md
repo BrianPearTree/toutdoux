@@ -14,7 +14,7 @@ Use Household settings → Menu sections to hide Meal plan or Shopping list for 
 
 ## Weekly planning
 
-Drag a task from the backlog to a Monday–Sunday sprint, or tap it to choose a week and position. Edit a week's name and task limit with its pencil. Completed tasks count toward capacity. Sprint order groups planned tasks chronologically, followed by the backlog. Switch back to either ranking view without losing your plan. Personal week labels and limits stay on this device.
+Drag a task from the backlog to a Monday–Sunday sprint, or tap it to choose a week and position. Edit a week's name and task limit with its pencil. Completed tasks count toward capacity. Sprint order groups planned tasks chronologically, followed by the backlog. Switch back to either ranking view without losing your plan. Personal week labels and limits sync privately across devices when signed in.
 
 ## Task cards
 
@@ -22,9 +22,9 @@ Tap a card to expand notes, subtasks, dates and activity. The line under an acti
 
 ## Design
 
-Household members can edit shared tasks. Personal tasks are private. Drag the six dots in either ranking view, or tap for arrows. On mobile hold the dots briefly before dragging. Undo is available for eight seconds. Household scores sum each member's reciprocal rank plus one point per star. Unranked tasks get no rank points. Category filters preserve the same ordering. Personal ordering stays local. Today includes due dates and today's picks. Ready now excludes blocked tasks and future start or ready dates. Trash retains tasks until restored.
+Household members can edit shared tasks. Personal tasks are private. Drag the six dots in either ranking view, or tap for arrows. On mobile hold the dots briefly before dragging. Undo is available for eight seconds. Household scores sum each member's reciprocal rank plus one point per star. Unranked tasks get no rank points. Category filters preserve the same ordering. Personal ordering syncs privately when signed in. Today includes due dates and today's picks. Ready now excludes blocked tasks and future start or ready dates. Trash retains tasks until restored.
 
-The app caches its shell on localhost or HTTPS. Signed-in tasks and pending writes are cached per account in browser storage. Keep the same browser profile and reconnect before clearing data. Open tabs poll every 20 seconds and refresh on reconnect. Concurrent edits to a task use last write wins. Use one tab for offline changes. Data is unencrypted on the device. Sign out on shared devices after syncing.
+The app caches its shell on localhost or HTTPS. Signed-in tasks and pending writes are cached per account in browser storage. Keep the same browser profile and reconnect before clearing data. Open tabs poll every 20 seconds and refresh on reconnect. When another device changes a task or your personal ordering and sprint settings, Review changes lets you choose which version to keep. Closing the dialog keeps local changes pending. Tap Review changes to reopen it. Shared planner entries and household votes still use the latest write. Use one tab for offline changes. Data is unencrypted on the device. Sign out on shared devices after syncing.
 
 ## Development
 
@@ -42,3 +42,19 @@ Run `npm run release` to generate versioned assets. Commit the generated docs di
 4. Test sign-in on Pages, sign out and sign back in. Verify that an existing account returns to its own household.
 
 To simulate Pages locally, copy docs into a temporary server root as toutdoux/ and serve that root on 127.0.0.1 port 4190. Run `BASE_URL=http://127.0.0.1:4190/toutdoux/ node smoke.mjs` and `node oauth-test.mjs`. The OAuth test simulates provider responses without account credentials.
+
+
+### Personal settings and edit conflicts
+
+Signed-in personal ranking and sprint settings share one private `td_tasks` record. Its ID and owner are the signed-in user's UUID, its personal flag is true and its body kind is `personal-settings`. Existing task row security protects it. It has no task title and stays out of task lists. Keep private settings out of the household-readable `td_ranks` table. No migration is needed. Previously local settings upload on first sync and conflicting settings prompt for review.
+
+Task updates check the last observed `_version` in the update request. Use current clients on all devices because older clients can still perform unconditional writes. Run `node sync-test.mjs` against the staged build to test account isolation, cross-device settings and conflict resolution with a simulated Supabase API.
+
+## Pausing tasks and reviewing progress
+
+Expand a task to choose Defer or Won’t do. Pick a future local date or leave the date blank to defer indefinitely. Look under Filters → Deferred or Won’t do to restore a task. A return date beyond the planned week moves it to the backlog. Hiding a task releases its star. Use Undo immediately to reverse the action. Expand Recently completed to compare this week so far with the preceding three weeks and see how many active tasks remain from earlier sprints. Reopened tasks leave the completion totals.
+
+## Optional integrations
+
+- [Google Home and Siri setup](voice/README.md) covers private and shared voice inboxes.
+- [Background meal alerts](reminders/README.md) require a scheduled delivery worker. Without setup the existing foreground alerts continue.

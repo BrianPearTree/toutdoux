@@ -1,9 +1,9 @@
-const key = "toutdoux-ee60fc526436",
+const key = "toutdoux-87e513d104af",
   files = [
     "./",
     "index.html",
-    "style.css?v=ee60fc526436",
-    "app.js?v=ee60fc526436",
+    "style.css?v=87e513d104af",
+    "app.js?v=87e513d104af",
     "gaston.svg",
     "manifest.json",
   ];
@@ -29,4 +29,27 @@ self.onfetch = (e) => {
         .then((c) => c.match(e.request))
         .then((r) => r || fetch(e.request)),
     );
+};
+
+self.onpush = (event) => {
+  const day = event.data?.json()?.day;
+  event.waitUntil(
+    self.registration.showNotification("Tout Doux", {
+      body: "Time to check today’s meal plan.",
+      tag: "meal-" + day,
+      icon: "gaston.svg",
+    }),
+  );
+};
+self.onnotificationclick = (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const pages = await self.clients.matchAll({ type: "window" });
+      const page = pages.find((p) => p.url.startsWith(self.registration.scope));
+      return page
+        ? page.focus()
+        : self.clients.openWindow(self.registration.scope);
+    })(),
+  );
 };

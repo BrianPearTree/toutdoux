@@ -1,0 +1,9 @@
+# Daily background meal alerts
+
+This optional worker checks the existing household reminder time in each subscribed browser’s time zone. Only a generic prompt appears on the lock screen. Delivery requires internet and a supported push provider. The app continues to work without installing this module.
+
+1. Apply install.sql once after schema.sql and planner.sql. Use a trusted database connection with TLS certificate verification. Give a dedicated worker login schema usage, execute on public.td_claim_meals(), select(member,endpoint) and delete on public.td_push, and corresponding select and delete RLS policies restricted to that login for expired subscription cleanup. Keep its credentials off the client.
+2. In reminders/ on a private Node 24 host, run `npm ci`, then `node test.mjs`. Generate keys once with `npx web-push generate-vapid-keys`. Set DATABASE_URL, VAPID_CONTACT (a mailto address), VAPID_PUBLIC and VAPID_PRIVATE in the host’s secret store. Never commit the private key or database URL.
+3. Schedule `node worker.mjs` every five minutes. Run manually to verify access. Each subscription is claimed once per local date before sending. This prevents duplicate sends from overlapping runs. A failed send can miss that day. Monitor exit codes. HTTP 404 and 410 remove expired subscriptions.
+4. Set only the public VAPID key in client.js, then run `npm run release` from the repository root and publish docs/. On HTTPS, sign in and open Meal plan settings. Enable background alerts on this device, turn on Show today’s menu, set a time a few minutes ahead and save. Close the app and check delivery. Disable from the same panel. Re-enable after moving time zones. The worker accepts the FCM, Mozilla and Apple hosts listed in worker.mjs. Other delivery hosts are skipped.
+5. Verify that hiding Meal plan prevents delivery and a second worker run that day does not send twice. Test on a separate account before rolling out to the household.

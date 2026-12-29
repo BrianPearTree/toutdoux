@@ -1618,3 +1618,22 @@ article.task-card {
     white-space: normal;
   }
 }
+
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 12px 10px;
+  gap: 8px;
+}
+.task-actions button {
+  font-size: 14px;
+  color: #32654e;
+  background: #eff5ef;
+  padding: 9px 12px;
+  border-radius: 12px;
+}
+
+.td-trends { padding: 12px 16px; font-size: .86rem; }
+.td-trends div { display:grid; grid-template-columns: 6em 1fr auto; align-items:center; gap:12px; margin:8px 0; font-variant-numeric:tabular-nums; }
+.td-trends div span+span { background:#83998b26; border-radius:8px; }
+.td-trends i { display:block; height:8px; border-radius:8px; background:#34755c; }

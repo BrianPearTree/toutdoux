@@ -1,3 +1,6 @@
+import { hasPush, pushControl, togglePush } from "./reminders/client.js";
+import { trendPanel } from "./trends.js";
+import { inactiveView, changeDisposition } from "./preview/disposition.js";
 import { planning, supplyDates, weekFor } from "./preview/planning.js";
 import {
   age,
@@ -225,12 +228,16 @@ const views = {
   Today: "calendar",
   "Ready now": "sun",
   Waiting: "clock",
+  Deferred: "clock",
+  "Won’t do": "archive",
   Completed: "check-circle",
   Archived: "archive",
   Trash: "trash-2",
 };
 function matches(b, v) {
   if (b.deleted) return v === "Trash";
+  const hidden = inactiveView(b, date());
+  if (hidden) return v === hidden;
   if (b.done)
     return (
       v === (isArchived(b, prefs().archiveDays) ? "Archived" : "Completed")
@@ -459,6 +466,14 @@ function entries() {
   const rows = new Map([
     ["prefs", state.prefs],
     ["rank", mine()],
+    [
+      "personal",
+      {
+        kind: "personal-settings",
+        order: state.privateOrder,
+        weeks: state.privateWeeks || {},
+      },
+    ],
   ]);
   for (const t of state.tasks) rows.set(t.id, t.body);
   for (const t of state.meal) rows.set("meal:" + t.day + ":" + t.slot, t.body);
@@ -493,6 +508,15 @@ async function load(id) {
   state.ranks[uid] ??= { order: [], stars: [] };
   state.dirty ??= {};
   state.privateOrder ??= [];
+  state.taskVersions ??= Object.fromEntries(
+    state.tasks.map((t) => [t.id, t.body._version]),
+  );
+  if (
+    uid !== "demo" &&
+    !state.taskVersions.personal &&
+    (state.privateOrder.length || Object.keys(state.privateWeeks || {}).length)
+  )
+    state.dirty.personal ??= crypto.randomUUID();
   baseline = snapshot();
   status = id === "demo" ? "Demo" : "Connecting…";
   page = "task";
@@ -578,11 +602,153 @@ function validBody(b) {
         /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.photo.src)))
   );
 }
+function personalSettings(row, user) {
+  return (
+    row?.personal &&
+    row.owner === user &&
+    row.id === user &&
+    row.body?.kind === "personal-settings" &&
+    Array.isArray(row.body.order) &&
+    row.body.order.every((id) => typeof id === "string") &&
+    row.body.weeks &&
+    typeof row.body.weeks === "object" &&
+    !Array.isArray(row.body.weeks)
+  );
+}
+
+function applySettings(s, body) {
+  s.privateOrder = body.order;
+  s.privateWeeks = body.weeks;
+}
+
+// Compare and write in one request. A rejected stale update must never fall
+// through to the unconditional upsert used for planner and rank records.
+async function uploadTask(s, id, row, version) {
+  const expected = s.taskVersions[id];
+  let update = db
+    .from("td_tasks")
+    .update({ body: row.body })
+    .eq("id", row.id)
+    .eq("home", row.home)
+    .eq("owner", row.owner)
+    .eq("personal", row.personal);
+  update = expected
+    ? update.eq("body->>_version", expected)
+    : update.is("body->>_version", null);
+  if (!(await checked(update.select("id"))).length) {
+    const { error } = await db.from("td_tasks").insert(row);
+    if (error && error.code !== "23505") throw error;
+    if (error) {
+      const remote = await checked(
+        db
+          .from("td_tasks")
+          .select()
+          .eq("id", row.id)
+          .eq("home", row.home)
+          .single(),
+      );
+      if (
+        remote.owner !== row.owner ||
+        remote.personal !== row.personal ||
+        (id === "personal"
+          ? !personalSettings(remote, row.owner)
+          : !validBody(remote.body) || typeof remote.body.cat !== "string")
+      )
+        throw Error("Unable to verify the saved record.");
+      // A previous response may have been lost after the write succeeded.
+      if (remote.body._version !== version) return remote.body;
+    }
+  }
+  s.taskVersions[id] = version;
+  return null;
+}
+
+function reviewConflict(s, id, remote) {
+  const local = entries().get(id);
+  const changed = [
+    ...new Set([...Object.keys(local), ...Object.keys(remote)]),
+  ].filter(
+    (key) =>
+      key !== "_version" &&
+      (key === "title" ||
+        JSON.stringify(local[key]) !== JSON.stringify(remote[key])),
+  );
+  const summarize = (body) => {
+    const describe = (key, value) => {
+      if (value == null || value === "") return "—";
+      if (key === "photo")
+        return (
+          '<img alt="Attached photo" style="max-width:100%" src="' +
+          esc(value.src) +
+          '">'
+        );
+      if (key === "order" && id === "personal")
+        return value.map((id) => esc(task(id)?.body.title || id)).join(" → ");
+      if (key === "weeks" && id === "personal")
+        return Object.entries(value)
+          .map(
+            ([day, w]) =>
+              esc(day) +
+              " · " +
+              esc(w?.name || "Unnamed week") +
+              " · Limit " +
+              esc(w?.capacity || "None"),
+          )
+          .join("<br>");
+      if (key === "subs")
+        return value
+          .map(([name, done]) => (done ? "✓ " : "○ ") + esc(name))
+          .join("<br>");
+      if (typeof value === "boolean") return value ? "Yes" : "No";
+      return esc(typeof value === "object" ? JSON.stringify(value) : value);
+    };
+    return (
+      changed
+        .map((key) => {
+          const label = key
+            .replace(/([A-Z])/g, " $1")
+            .replace(/^./, (c) => c.toUpperCase());
+          return (
+            '<p style="overflow-wrap:anywhere"><strong>' +
+            esc(label) +
+            "</strong><br>" +
+            describe(key, body[key]) +
+            "</p>"
+          );
+        })
+        .join("") || "<p>Both versions match.</p>"
+    );
+  };
+  show(
+    "Review changes",
+    "<p>Another device saved changes. Choose which version to keep, or close to decide later.</p>" +
+      "<h3>On this device</h3>" +
+      summarize(local) +
+      "<h3>Already synced</h3>" +
+      summarize(remote) +
+      '<label>Keep<select name="choice" required><option value="">Choose a version</option><option value="local">On this device</option><option value="remote">Already synced</option></select></label>',
+    ({ choice }) => {
+      if (s !== state || !choice) return;
+      s.taskVersions[id] = remote._version;
+      if (choice === "remote") {
+        if (id === "personal") applySettings(s, remote);
+        else task(id).body = remote;
+        delete s.dirty[id];
+        baseline = snapshot();
+      }
+      modal.close();
+      save();
+      sync();
+    },
+    "Confirm",
+  );
+}
+
 async function upload(id, version, home) {
   const rank = id === "rank",
     planner = id === "prefs" || id.includes(":");
   const table = planner ? "td_planner" : rank ? "td_ranks" : "td_tasks";
-  const rowId = rank ? uid : id;
+  const rowId = rank || id === "personal" ? uid : id;
   const body = entries().get(id);
   if (planner && !body) {
     await checked(db.from(table).delete().eq("home", home).eq("id", id));
@@ -590,8 +756,11 @@ async function upload(id, version, home) {
   }
   const value = { ...body, _version: version };
   const row = { home, id: rowId, body: value };
-  if (!rank && !planner)
-    Object.assign(row, { owner: task(id).owner, personal: task(id).personal });
+  if (!rank && !planner) {
+    const { owner, personal } =
+      id === "personal" ? { owner: uid, personal: true } : task(id);
+    return uploadTask(state, id, { ...row, owner, personal }, version);
+  }
   const updated = await checked(
     db
       .from(table)
@@ -667,12 +836,29 @@ async function sync(manual = false) {
       account();
     }
     const home = me().home;
+    let conflict;
     for (const [id, version] of Object.entries(s.dirty)) {
       if (s !== state) return;
-      await upload(id, version, home);
-      if (s.dirty[id] === version) delete s.dirty[id];
+      if (s.dirty[id] !== version) continue;
+      const remote = await upload(id, version, home);
+      if (s !== state) return;
+      if (s.dirty[id] !== version) continue;
+      if (remote) {
+        conflict ??= { id, remote };
+        continue;
+      }
+      delete s.dirty[id];
     }
     if (s !== state) return;
+    if (conflict) {
+      const prompt = manual || status !== "Review changes";
+      status = "Review changes";
+      save();
+      if (prompt && !modal.open && !planner.busy() && !drag.busy())
+        reviewConflict(s, conflict.id, conflict.remote);
+      else if (manual) notify("Close the current view and tap Review changes.");
+      return;
+    }
     const plannerRows = [...entries()]
       .filter(([k]) => k.includes(":") || k === "prefs")
       .map(([id, body]) => ({ id, body }));
@@ -695,6 +881,12 @@ async function sync(manual = false) {
     s.tasks = tasks.filter(
       (t) => validBody(t.body) && typeof t.body.cat === "string",
     );
+    const settings = tasks.find((row) => personalSettings(row, u));
+    if (settings) applySettings(s, settings.body);
+    s.taskVersions = Object.fromEntries(
+      s.tasks.map((t) => [t.id, t.body._version]),
+    );
+    s.taskVersions.personal = settings?.body._version;
     supplyDates(s.tasks, date(), estimates);
     s.meal = [];
     s.shop = [];
@@ -734,7 +926,12 @@ async function sync(manual = false) {
     else {
       if (
         Object.keys(s.dirty).length &&
-        !["Offline", "Sync paused", "Set up household"].includes(status)
+        ![
+          "Review changes",
+          "Offline",
+          "Sync paused",
+          "Set up household",
+        ].includes(status)
       ) {
         status = "Saving…";
         setTimeout(sync, 300);
@@ -954,6 +1151,7 @@ function checkReminder() {
   const text = mealSummary();
   if (!$("#reminder")) render();
   if (
+    !hasPush(uid) &&
     state.notified !== date() &&
     window.Notification?.permission === "granted"
   ) {
@@ -984,7 +1182,13 @@ setInterval(() => {
   checkReminder();
 }, 30000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) checkReminder();
+  if (!document.hidden && state) {
+    if (lastDay !== date()) {
+      lastDay = date();
+      render();
+    }
+    checkReminder();
+  }
 });
 function render() {
   if (!sectionVisible(page)) page = "task";
@@ -1081,18 +1285,32 @@ function recentSection(all) {
     count = weeklyCount(all);
   const summary = personal ? "You completed" : "Household completed";
   return `<details id="recent" ${recentOpen ? "open" : ""}><summary>Recently completed · ${recent.length}<span>${summary} ${count} ${count === 1 ? "task" : "tasks"} this week</span></summary>
+ ${trendPanel(all, date(), dayName)}
  <div class="recent-cards">${recent.map((t) => row(t, "task")).join("") || '<p class="empty">Nothing completed in the last seven days.</p>'}</div>
  <div class="history-links">${button("Completed", "All completed", "check-circle")}${button("Archived", "Archived", "archive")}</div></details>`;
 }
-function markTask(t, next, old, el) {
+function setDisposition(t, action, until = "") {
+  const next = changeDisposition(t.body, action, date(), until);
+  const message = {
+    defer: "Deferred · Filters → Deferred",
+    decline: "Moved to Won’t do",
+    resume: "Task restored",
+  }[action];
+  markTask(t, next, t.body, null, message);
+}
+function markTask(t, next, old, el, message = "") {
   const wasStarred = mine().stars.includes(t.id);
   const original = structuredClone(old);
   const previousUser = uid;
-  if (next.done) {
-    animateDone(el);
+  if (next.done) animateDone(el);
+  if (next.done || inactiveView(next, date())) {
     mine().stars = mine().stars.filter((id) => id !== t.id);
   }
-  logChange(next, me());
+  if (!message) {
+    delete next.disposition;
+    delete next.deferUntil;
+    logChange(next, me());
+  }
   t.body = next;
   openTask = null;
   commit();
@@ -1109,7 +1327,8 @@ function markTask(t, next, old, el) {
   const toast = $("output");
   clearTimeout(timer);
   toast.innerHTML =
-    (next.done ? "Task completed" : "Task reopened") + button("undo", "Undo");
+    (message || (next.done ? "Task completed" : "Task reopened")) +
+    button("undo", "Undo");
   toast.hidden = false;
   toast.querySelector("button").onclick = () => {
     const current = task(t.id);
@@ -1131,12 +1350,13 @@ function markTask(t, next, old, el) {
   }, 8000);
 }
 
+const historyViews = ["Archived", "Completed", "Trash", "Deferred", "Won’t do"];
 let listMode = "auto";
 const sprintMode = () =>
   sectionVisible("planning") &&
   listMode !== "rank" &&
   planner.used() &&
-  !["Archived", "Completed", "Trash"].includes(view);
+  !historyViews.includes(view);
 const planner = planning({
   date,
   esc,
@@ -1148,7 +1368,10 @@ const planner = planning({
   render,
   waiting,
   personal: () => personal,
-  rows: () => state.tasks.filter((t) => t.personal === personal),
+  rows: () =>
+    state.tasks.filter(
+      (t) => t.personal === personal && !inactiveView(t.body, date()),
+    ),
   rank: (a, b) => {
     if (!personal) return score(b.id) - score(a.id);
     const order = state.privateOrder;
@@ -1192,7 +1415,7 @@ function orderPicker() {
   const planned =
     sectionVisible("planning") &&
     planner.used() &&
-    !["Completed", "Archived", "Trash"].includes(view);
+    !historyViews.includes(view);
   if (personal && !planned) return "";
   return `<select aria-label="Task order" id="sort">${planned ? '<option value="sprint">Sprint order</option>' : ""}${personal ? "" : '<option value="Household">Combined rank</option>'}<option>My ranking</option></select>`;
 }
@@ -1228,8 +1451,20 @@ function taskList() {
 }
 function row(t, k) {
   const b = t.body,
-    manual = k === "task" && !b.done && !b.deleted && !sprintMode();
+    hidden = k === "task" && inactiveView(b, date()),
+    manual = k === "task" && !hidden && !b.done && !b.deleted && !sprintMode();
   let subline = [];
+  if (hidden)
+    subline.push(
+      b.deferUntil
+        ? "Returns " +
+            dayName(b.deferUntil, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+        : hidden,
+    );
   if (k === "task" && b.done) subline.push(completedText(b));
   else if (k === "task") {
     if (enabled(k, "cat")) subline.push(b.cat);
@@ -1255,10 +1490,10 @@ function row(t, k) {
   const note = card && !expanded && enabled(k, "notes") && b.notes;
   return `<article data-id="${t.id}" class="${card ? "task-card" : ""}" >${card ? '<div class="task-line">' : ""}
  ${manual ? `<button class="grip" type="button" data-act="grip" aria-label="Change priority for ${esc(b.title)}" title="Drag to rank or tap for options">${icon("grip-vertical")}</button>` : ""}
- <button aria-label="Toggle completion" class="circle ${b.done ? "done" : ""}" data-act="done">${b.done ? icon("check") : ""}</button>
+ ${hidden ? "" : `<button aria-label="Toggle completion" class="circle ${b.done ? "done" : ""}" data-act="done">${b.done ? icon("check") : ""}</button>`}
  <button type="button" class="detail" data-act="${card ? "expand" : "edit"}" ${card ? 'aria-expanded="' + expanded + '"' : ""}><strong>${esc(b.title)}</strong>${card ? '<span class="age">' + esc(age(b)) + "</span>" : ""}<span>${k === "task" && enabled(k, "cat") ? `<b style="background:${color(b.cat)}"></b>` : ""}${esc(subline.filter(Boolean).join(" · "))}</span>${note ? `<span class="note-line">${esc(b.notes)}</span>` : ""}</button>
  ${enabled(k, "photo") && b.photo ? `<button class="photo-btn" aria-label="View photo" data-act="viewPhoto">${img(b)}</button>` : ""}
- ${k === "shop" ? (enabled(k, "price") && b.price ? money(b.price) : "") : b.deleted ? button("restore", "Restore") : !personal && !b.done ? `<button aria-label="Star priority" class="${mine().stars.includes(t.id) ? "gold" : "star"}" data-act="star">${icon("star")}</button>` : ""}${card ? "</div>" : ""}${expanded ? taskDetails(b, esc, (f) => enabled("task", f), button) : ""}${expanded && !b.done && !b.deleted && sectionVisible("planning") ? button("assignSprint", "Schedule · " + esc(planner.label(weekFor(t))), "calendar", "assign-sprint") : ""}${card ? ageBar(b) : ""}</article>`;
+ ${k === "shop" ? (enabled(k, "price") && b.price ? money(b.price) : "") : hidden ? button("resume", "Restore") : b.deleted ? button("restore", "Restore") : !personal && !b.done ? `<button aria-label="Star priority" class="${mine().stars.includes(t.id) ? "gold" : "star"}" data-act="star">${icon("star")}</button>` : ""}${card ? "</div>" : ""}${expanded ? taskDetails(b, esc, (f) => enabled("task", f), button) : ""}${expanded && !b.done && !b.deleted && !hidden ? `<div class="task-actions">${button("defer", "Defer", "clock")}${button("decline", "Won’t do", "x")}</div>` : ""}${expanded && !b.done && !b.deleted && !hidden && sectionVisible("planning") ? button("assignSprint", "Schedule · " + esc(planner.label(weekFor(t))), "calendar", "assign-sprint") : ""}${card && !hidden ? ageBar(b) : ""}</article>`;
 }
 function mealPlan() {
   const start = week * 7;
@@ -1563,7 +1798,8 @@ function settingsPanel(k) {
       ? `<h3>Meals to plan</h3><div class="grid">${slots.map((slot) => box(slot, slot, p.slots.includes(slot))).join("")}</div>
  <h3>Daily meal reminder</h3>${box("remind", "Show today’s menu", p.remind)}
  <label>Local time<input type="time" name="time" required value="${esc(p.time)}"></label>
- <p>Reminders run while Tout Doux is open. Missed reminders appear when you return that day.</p>
+ <p>Show today’s menu while Tout Doux is open. Missed reminders appear when you return that day.</p>
+ ${pushControl(uid)}
  ${window.Notification?.permission === "default" ? button("permission", "Enable browser alerts", "bell") : ""}`
       : "";
   show(
@@ -1738,6 +1974,13 @@ document.onclick = async (e) => {
         if (Object.keys(state.dirty).length)
           throw Error("Sync your changes before signing out.");
         const previous = uid;
+        if (hasPush(previous)) {
+          try {
+            await togglePush(db, previous);
+          } catch {
+            localStorage.removeItem("td:meal-push");
+          }
+        }
         await checked(db.auth.signOut({ scope: "local" }));
         localStorage.removeItem("td:" + previous);
         modal.close();
@@ -1762,6 +2005,20 @@ document.onclick = async (e) => {
     state.dismissed = date();
     return commit();
   }
+  if (a === "meal-push") {
+    btn.disabled = true;
+    try {
+      await togglePush(db, uid);
+      btn.textContent = hasPush(uid)
+        ? "Disable background alerts on this device"
+        : "Enable background alerts on this device";
+    } catch (e) {
+      $("[role=alert]").textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
   if (a === "permission") {
     try {
       btn.textContent =
@@ -1773,6 +2030,23 @@ document.onclick = async (e) => {
     }
     return;
   }
+  if (a === "defer") {
+    const owner = uid;
+    return show(
+      "Defer task",
+      `<strong>${esc(b.title)}</strong><label>Return on<input type="date" min="${date(1)}" name="until"></label><p>Leave blank to defer indefinitely. Find it under Filters → Deferred.</p>`,
+      ({ until }) => {
+        if (until && until <= date()) throw Error("Choose a future day.");
+        const current = task(id);
+        if (uid !== owner || !current || !matches(current.body, "All tasks"))
+          throw Error("Task changed. Close this dialog and try again.");
+        modal.close();
+        setDisposition(current, a, until);
+      },
+      "Defer",
+    );
+  }
+  if (a === "decline" || a === "resume") return setDisposition(t, a);
   if (a === "assignSprint") return planner.choose(t);
   if (page === "planning" && planner.action(a, btn, (d) => edit(null, d)))
     return;
